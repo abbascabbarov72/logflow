@@ -188,3 +188,120 @@ derleme zamanında zorlar: `PipelineBuilder<String>`'e `PredicateFilterStage` ek
   `Emitter`, `Source` **hiç değişmedi**.
 - *Neden FileSink close() çağırmak zorunda?* `BufferedWriter` veriyi bellekte biriktirir;
   `close()` arabelleği boşaltıp dosyayı kapatır. Bkz. `FileSinkTest`.
+
+---
+
+# Artım 4 — Yapılandırma Odaklı Birleştirme ve Aşama Kaydı
+
+**Mimari odak:** genişletilebilirlik; eklenti/kayıt defteri (plugin/registry) kalıbı;
+mimari **tanımının** (YAML) mimari **gerçekleştiriminden** (Java sınıfları) ayrılması.
+
+```
+configs/*.yaml ──► MiniYaml ──► PipelineLoader ──► StageRegistry ──► *Factory.create(Params)
+   (tanım)        (ağaç)        (doğrula, tip     (tür adı → fabrika,       (aşama örneği)
+                                 denetimi, kur)     ServiceLoader keşfi)
+                                      │
+                                      ▼
+                         Pipeline.assemble(source, stages, sink) ──► run()
+```
+
+## Yapılandırma şeması
+
+```yaml
+pipeline:
+  name: <metin>                 # isteğe bağlı, varsayılan "pipeline"; özet başlığında görünür
+  source:                       # ZORUNLU
+    type: <kaynak türü>         # kayıtlı: file
+    params: { ... }
+  stages:                       # ZORUNLU, en az 1 öğe; sırayla uygulanır
+    - type: <aşama türü>        # kayıtlı: parse, filter, project, aggregate
+      params: { ... }           # isteğe bağlı (aşamanın zorunlu parametresi yoksa)
+  sink:                         # ZORUNLU
+    type: <hedef türü>          # kayıtlı: file, console
+    params: { ... }
+```
+Her düzeyde yalnızca yukarıdaki anahtarlar kabul edilir; bilinmeyen anahtar (ör. `sinks`, `prams`)
+bir yazım hatası olarak reddedilir.
+
+### Bileşen türleri ve parametreleri
+
+| Tür | Yer | Giriş → Çıkış | Parametreler (Z = zorunlu) |
+|---|---|---|---|
+| `file` | source | — → `String` | `path` (Z, metin): okunacak log dosyası; yükleme anında var olduğu denetlenir |
+| `parse` | stage | `String` → `LogRecord` | `format` (metin, varsayılan `clf`; `clf` veya `combined`) |
+| `filter` | stage | `LogRecord` → `LogRecord` | `field` (Z), `op` (Z), `value` (Z) — tablo aşağıda |
+| `project` | stage | `LogRecord` → `ProjectedRecord` | `fields` (Z, metin listesi): `timestamp, clientIp, method, path, status, bytes, userAgent` |
+| `aggregate` | stage | `LogRecord` → `ProjectedRecord` | `groupBy` (Z, alan adı), `sum` (Z, sayısal alan: `status`/`bytes`) |
+| `file` | sink | her şey → dosya | `path` (Z, metin); üst klasör yoksa oluşturulur |
+| `console` | sink | her şey → konsol | parametre yok |
+
+`filter` için alan türüne göre geçerli işleçler ve `value` tipi:
+
+| Alanlar | İşleçler | `value` tipi |
+|---|---|---|
+| `status`, `bytes` | `==` `!=` `>` `>=` `<` `<=` | tamsayı (ör. `400`) — tırnaklı `"400"` metindir, reddedilir |
+| `clientIp`, `method`, `path`, `userAgent` | `==` `!=` `startsWith` `contains` | metin |
+| `timestamp` | `==` `>` `>=` `<` `<=` | ISO-8601 zaman metni (ör. `2026-09-28T07:30:00Z`) |
+
+### YAML alt kümesi
+Harici kütüphane kullanılmaması için `MiniYaml` YAML'ın yapılandırmaya yeten alt kümesini okur:
+girintili eşlemeler, `- ` listeleri, liste içinde eşleme, satır içi `{ }` ve `[ ]`, tek/çift tırnak,
+`#` yorumları. Tamsayılar `Long`, tırnaklı değerler her zaman metin olur. Sekmeyle girinti,
+çok satırlı metin (`|`, `>`), çapa/takma ad desteklenmez ve **satır numaralı** hata verir.
+
+## Kayıt defteri: switch yok, veri odaklı
+`StageRegistry` bir `Map<String, StageFactory>`'dir ve **`java.util.ServiceLoader`** ile doldurulur:
+
+```
+resources/META-INF/services/logflow.config.StageFactory
+    logflow.plugins.ParseStageFactory
+    logflow.plugins.FilterStageFactory
+    logflow.plugins.ProjectStageFactory
+    logflow.plugins.AggregateStageFactory
+```
+Yükleyici `registry.stage(type)` ile fabrikayı bulur; kodda tür adlarını sayan hiçbir `switch`/`if`
+zinciri yoktur. Yeni bir aşama türü = yeni bir `StageFactory` sınıfı + bu dosyaya bir satır.
+Aynı tür adı iki kez kaydedilirse başlangıçta hata verilir. Testler `register(...)` ile
+programatik eklenti kaydeder (`StageRegistryTest`).
+
+**Kilometre taşı:** *yeni bir işlem hattı* için kod derlenmez — yalnızca YAML yazılır.
+*Yeni bir aşama türü* için yalnızca eklenti sınıfı derlenir; yükleyici/kayıt/`Main` değişmez.
+
+## Yükleyici ne denetler (sırasıyla)
+1. YAML sözdizimi (satır numarasıyla).
+2. Yapı: `pipeline`, `source`, `stages`, `sink` var mı; bilinmeyen anahtar var mı; `stages` boş mu.
+3. Her bileşen: tür kayıtlı mı (değilse kayıtlı türler listelenir).
+4. **Tip zinciri:** her aşamanın `inputType()`'ı önceki adımın `outputType()`'ını kabul ediyor mu
+   (ör. `filter` `parse`'tan önce gelemez; hata mesajı köprü olabilecek aşamayı önerir).
+   Builder'da (Artım 3) derleyicinin yaptığı denetimi, yapılandırmada yükleyici yapar.
+5. Parametreler: zorunlular var mı, tipleri doğru mu, anlamsal olarak geçerli mi
+   (bilinmeyen alan, işleç), fazladan/yanlış yazılmış parametre var mı (`Params.rejectUnknown`).
+6. Kaynak dosyası var ve okunabilir mi.
+
+Ancak hepsi geçerse `Pipeline.assemble(...)` çağrılır ve döner — **`run()` henüz çağrılmamıştır.**
+
+## Yapılandırma zamanı hatası vs. çalışma zamanı veri hatası
+
+| | Yapılandırma zamanı | Çalışma zamanı (veri) |
+|---|---|---|
+| Örnek | bilinmeyen aşama, eksik/yanlış tipte parametre, yanlış sıra | bozuk log satırı, geçersiz tarih |
+| Ne zaman | `PipelineLoader.load(...)` sırasında, **veri okunmadan önce** | `run()` sırasında, satır satır |
+| Davranış | **fail fast, fail loudly:** `ConfigException`, açıklayıcı mesaj, çıkış kodu 2, hiçbir çıktı dosyası oluşmaz | satır atlanır ve sayılır, işlem devam eder (5. haftada hata kuyruğu) |
+| Neden | Yanlış yapılandırma her kaydı yanlış işler; erken durmak ucuz ve güvenlidir | Tek bir bozuk satır milyonlarca doğru satırı durdurmamalı |
+
+`PipelineLoaderTest`'teki her hata testi ayrıca çıktı dosyasının **oluşmadığını** doğrular.
+
+## Yeni çekirdek kanca: `Stage.flush(Emitter)`
+`bandwidth-by-client` gibi **biriktiren** bir aşama, sonucunu ancak tüm kayıtları gördükten sonra
+bilebilir. `close()` bir `Emitter` almadığı için yayamaz. Bu yüzden `Stage` arayüzüne varsayılan
+(boş) bir `flush(Emitter<O>)` eklendi; `Pipeline`, kaynak bitince aşamaları **yukarıdan aşağıya**
+sırayla flush eder, böylece bir aşamanın flush'ta yaydığı kayıtlar sonraki aşamalardan normal
+şekilde geçer. Mevcut aşamalar değişmeden derlenir (varsayılan metot).
+
+## Demo soruları
+- *Yeni bir pipeline için ne derlemek gerekir?* Hiçbir şey — `configs/` altına yeni bir YAML.
+- *Yeni bir aşama türü için hangi dosyalar değişir?* Yalnızca yeni `XxxStageFactory` (ve aşamanın
+  kendisi) eklenir, `META-INF/services` dosyasına bir satır yazılır. `PipelineLoader`,
+  `StageRegistry`, `Main` değişmez.
+- *Hata neden veri işlenmeden yakalanıyor?* Yükleyici tüm doğrulamaları `Pipeline` nesnesini
+  kurmadan önce yapar; `run()` ancak yükleme başarılı olursa çağrılır.

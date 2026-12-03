@@ -1,128 +1,180 @@
-# LogFlow — Artım 3: Filtreleme, Projeksiyon ve Pipeline Builder
+# LogFlow — Artım 4: Yapılandırma Odaklı Birleştirme ve Aşama Kaydı
 
-Okuyan, ayrıştıran, filtreleyen, projeksiyon uygulayan ve yazan, **yapılandırılabilir bir
-komut satırı log filtresi**. Pipeline akıcı bir `PipelineBuilder` ile kurulur:
+İşlem hattının topolojisi artık **bildirimsel bir YAML dosyasında** tanımlanır. Aşama türü adları
+bir **kayıt defteri (registry)** üzerinden gerçekleştirimlere eşlenir. **Yeni bir işlem hattı
+oluşturmak için kodu yeniden derlemek gerekmez** — yalnızca yeni bir yapılandırma dosyası yazılır.
 
-```java
-Pipeline p = PipelineBuilder.from(new FileLineSource(in))
-        .via(new ParserStage())
-        .via(new PredicateFilterStage(r -> r.status() >= 400))
-        .via(new ProjectionStage("timestamp", "clientIp", "status", "path"))
-        .to(new FileSink(out));
+```
+logflow --config configs/error-report.yaml
 ```
 
 ## Gereksinimler
 - Java 17+ (JDK)
-- Testler için: Maven + JUnit 5 (`pom.xml` içinde tanımlı)
+- Testler için: Maven + JUnit 5 (`pom.xml`). Çalışma zamanında harici kütüphane YOKTUR
+  (YAML okuyucu projenin içindedir: `config/MiniYaml.java`).
 
 ## Derleme
 Windows: `build.bat` — Linux / macOS: `./build.sh`
+(Derleme, `resources/META-INF/services` kayıt dosyalarını da `out/` içine kopyalar.)
 
-## Kullanım
+## Aynı program, üç yapılandırma, üç farklı çıktı
+
 ```
-logflow <log-dosyası> [seçenekler]
-  --out <dosya>          çıktıyı konsol yerine dosyaya yaz
-  --min-status <N>       yalnızca status >= N olan kayıtlar (ör. 400)
-  --path-prefix <önek>   yalnızca path bu önekle başlayanlar (ör. /api)
-  --since <ISO-zaman>    bu andan itibaren (dahil), ör. 2026-09-28T07:30:00Z
-  --until <ISO-zaman>    bu andan öncesi (hariç)
-  --fields <a,b,c>       yalnızca bu alanları yaz: timestamp, clientIp, method,
-                         path, status, bytes, userAgent
+logflow.bat --config configs\error-report.yaml
+logflow.bat --config configs\api-traffic.yaml
+logflow.bat --config configs\bandwidth-by-client.yaml
 ```
 
-Örnekler (Windows):
+| Yapılandırma | Ne yapar | Aşamalar | Çıktı (`data/access-small.log` ile) |
+|---|---|---|---|
+| `error-report.yaml` | 4xx/5xx yanıt veren istekler | parse → filter(status ≥ 400) → project | `output/error-report.txt` — 62 satır |
+| `api-traffic.yaml` | Yalnızca `/api` trafiği, istemci kimliği çıkarılmış | parse → filter(path startsWith /api) → project | `output/api-traffic.txt` — 24 satır |
+| `bandwidth-by-client.yaml` | İstemci (IP) başına istek sayısı ve toplam bayt | parse → aggregate(clientIp, bytes) | `output/bandwidth-by-client.txt` — 78 satır |
+
+Örnek çıktılar:
 ```
-logflow.bat data\access-small.log
-logflow.bat data\access-small.log --min-status 400 --path-prefix /api --fields timestamp,clientIp,status
-logflow.bat data\access-small.log --min-status 400 --fields timestamp,clientIp,status,path --out hatalar.txt
-logflow.bat data\access-small.log --since 2026-09-28T07:30:00Z --until 2026-09-28T08:00:00Z
+# output/error-report.txt
+timestamp=2026-09-28T07:00:15Z clientIp=198.51.100.11 status=500 path=/static/app.js
+
+# output/api-traffic.txt
+timestamp=2026-09-28T07:00:18Z method=GET path=/api/items/7 status=200 bytes=3270
+
+# output/bandwidth-by-client.txt
+clientIp=192.0.2.32 requests=5 bytes=109001
 ```
 
-Örnek çıktı (2. komut):
+Konsolda özet:
 ```
-timestamp=2026-09-28T07:02:06Z clientIp=192.0.2.49 status=401
-...
---- Filtre min-status: 200 kayıt değerlendirildi, 62 geçti ---
---- Filtre path-prefix: 62 kayıt değerlendirildi, 9 geçti ---
---- Özet: 9 kayıt yazdırıldı, 0 hatalı satır atlandı ---
+--- error-report ---
+    ayrıştırıcı: 0 hatalı satır atlandı
+    filtre status >= 400: 200 kayıt değerlendirildi, 62 geçti
+    62 kayıt output\error-report.txt dosyasına yazıldı
 ```
 
-> **Git Bash notu:** Git Bash, `/api` gibi `/` ile başlayan argümanları Windows yoluna
-> çevirir (`C:/Program Files/Git/api`). Git Bash'te `MSYS_NO_PATHCONV=1 ./logflow ...`
-> şeklinde çalıştırın. PowerShell, cmd, Linux ve macOS'ta sorun yoktur.
+Yapılandırma şeması, aşama türleri ve parametreleri: [ARCHITECTURE.md](ARCHITECTURE.md) → "Yapılandırma şeması".
 
-Hatalı argüman → kullanım mesajı ve çıkış kodu 2; okunamayan dosya → çıkış kodu 1.
+## Hata mesajı örnekleri
 
-## Sıralama deneyi
+Yapılandırma hataları **hiçbir veri işlenmeden**, yükleme sırasında yakalanır; mesaj hatanın
+**yerini** (dosya, aşama sırası, parametre) ve **ne beklendiğini** söyler. Çıkış kodu **2**'dir.
+Aşağıdaki çıktılar `configs/invalid/` altındaki örnek dosyalardan alınmıştır.
+
+**Bilinmeyen aşama türü** (`unknown-stage.yaml`):
 ```
-java -cp out logflow.experiment.OrderingExperiment data/access-small.log 5000
+Yapılandırma hatası: configs\invalid\unknown-stage.yaml: stages[1]: bilinmeyen aşama türü 'filtre' (kayıtlı türler: aggregate, filter, parse, project)
+(Hiçbir veri işlenmedi.)
 ```
-Aynı iki filtre iki sırada 1.000.000 satır üzerinde çalıştırılır: **sonuçlar aynı,
-maliyet farklı**. Ayrıntılar ve tablo: `ARCHITECTURE.md` → "Sıralama deneyi".
+
+**Eksik zorunlu parametre** (`missing-param.yaml`):
+```
+Yapılandırma hatası: configs\invalid\missing-param.yaml: stages[1] (filter): zorunlu parametre 'op' eksik
+(Hiçbir veri işlenmedi.)
+```
+
+**Yanlış türde parametre** (`wrong-type.yaml`):
+```
+Yapılandırma hatası: configs\invalid\wrong-type.yaml: stages[1] (filter): 'status' sayısal bir alan; 'value' tamsayı olmalı, metin "dört yüz" verildi
+(Hiçbir veri işlenmedi.)
+```
+
+**Boş işlem hattı** (`empty-pipeline.yaml`):
+```
+Yapılandırma hatası: configs\invalid\empty-pipeline.yaml: pipeline: işlem hattı boş — 'stages' en az bir aşama içermeli (kayıtlı türler: aggregate, filter, parse, project)
+(Hiçbir veri işlenmedi.)
+```
+
+**Aşama sırası tip uyumsuz** (`wrong-order.yaml` — filtre ayrıştırmadan önce):
+```
+Yapılandırma hatası: configs\invalid\wrong-order.yaml: stages[0] (filter): bu aşama LogRecord bekliyor ama önceki adım String üretiyor — öncesine şu aşamalardan biri gerekli: parse
+(Hiçbir veri işlenmedi.)
+```
+
+Diğer örnekler (testlerde doğrulanır):
+```
+stages[0] (parse): bilinmeyen parametre 'formt' (geçerli parametreler: format)
+stages[1] (project): 'fields' parametresi boş olmayan bir metin listesi (ör. [a, b]) olmalı, metin "timestamp" verildi
+stages[1] (filter): 'path' alanı için geçersiz işleç '>=' (geçerli: ==, !=, startsWith, contains)
+source (file): kaynak dosyası bulunamadı veya okunamıyor: data\olmayan.log (çalışma klasörü: ...)
+sink: bilinmeyen hedef türü 'email' (kayıtlı türler: console, file)
+YAML satır 2: girinti için sekme (tab) kullanılamaz, boşluk kullanın
+```
+
+**Çalışma zamanı veri hataları** (bozuk log satırı) ise yapılandırma hatası DEĞİLDİR: pipeline
+çalışmaya devam eder, satır atlanır ve sayılır (`ayrıştırıcı: N hatalı satır atlandı`). Bunların
+doğru ele alınması 5. haftanın konusudur.
+
+## Komut satırı bayrakları (Artım 3, hâlâ çalışır)
+```
+logflow <log-dosyası> [--out dosya] [--min-status N] [--path-prefix P] [--since ISO] [--until ISO] [--fields a,b,c]
+```
+> **Git Bash notu:** Git Bash `/api` gibi argümanları Windows yoluna çevirir;
+> `MSYS_NO_PATHCONV=1 ./logflow ...` kullanın. PowerShell ve cmd'de sorun yoktur.
+
+## Yeni bir aşama türü eklemek (kod yeniden derlenmeden yeni pipeline; yeni TÜR için yalnızca eklenti)
+1. `StageFactory` arayüzünü uygulayan bir sınıf yazın (`type()`, `inputType()`, `outputType()`, `create(Params)`).
+2. Sınıf adını `resources/META-INF/services/logflow.config.StageFactory` dosyasına bir satır olarak ekleyin.
+3. Artık yapılandırmada `- type: <yeni-ad>` kullanılabilir. `PipelineLoader`, `StageRegistry` ve
+   `Main` **değişmez** (bkz. `StageRegistryTest.yeniAsamaYukleyiciDegismedenEklenir`).
 
 ## Yapı
 ```
 src/logflow/
-  Main.java                       argümanları oku -> pipeline kur -> run() -> özet
-  cli/CliOptions.java             YENİ     argüman ayrıştırma ve doğrulama
-  core/
-    Stage, Emitter, Source        (değişmedi)
-    Sink.java                     DEĞİŞTİ  open()/close() varsayılan kancaları
-    Pipeline.java                 DEĞİŞTİ  sink yaşam döngüsü; kurulum builder'a taşındı
-    PipelineBuilder.java          YENİ     akıcı from/via/to
-  model/
-    LogRecord.java                (değişmedi)
-    ProjectedRecord.java          YENİ     projeksiyon çıktısı (sıralı alanlar)
+  Main.java                    --config → PipelineLoader | bayraklar → CliPipeline; run(); özet
+  config/                      YENİ
+    MiniYaml.java              YAML alt kümesi okuyucu (harici bağımlılık yok)
+    PipelineLoader.java        yapılandırma → doğrulama → tip denetimi → Pipeline
+    StageRegistry.java         tür adı → fabrika (ServiceLoader ile keşif)
+    StageFactory / SourceFactory / SinkFactory.java   eklenti arayüzleri
+    Params.java                tip denetimli parametre erişimi, bilinmeyen parametre tespiti
+    ConfigException.java       yapılandırma zamanı hatası
+    LoadedPipeline.java        pipeline + özet veren bileşenler
+  plugins/                     YENİ  parse, filter, project, aggregate, file (kaynak), file/console (hedef)
   stage/
-    ParserStage.java              (değişmedi)
-    PredicateFilterStage.java     YENİ     koşula göre eler
-    Filters.java                  YENİ     minStatus, pathPrefix, between
-    ProjectionStage.java          YENİ     alan alt kümesi
-  io/
-    FileLineSource.java           (değişmedi)
-    ConsoleSink.java              DEĞİŞTİ  Sink<Object>, ortak LineFormat
-    FileSink.java                 YENİ     dosyaya yazar, open/close
-    LineFormat.java               YENİ     sink'lerin ortak satır biçimi
-  experiment/OrderingExperiment.java  YENİ  filtre sıralama deneyi
-test/
-  fixtures/access-mini.log        entegrasyon testi verisi (7 satır, 1 bozuk)
-  logflow/PipelineIntegrationTest.java   3 aşamalı pipeline -> çıktı dosyası doğrulanır
-  logflow/stage/  PredicateFilterStageTest, ProjectionStageTest, ParserStageTest
-  logflow/io/     FileSinkTest, ConsoleSinkTest
-  logflow/core/   PipelineTest     logflow/cli/ CliOptionsTest     logflow/model/ LogRecordTest
+    AggregateStage.java        YENİ  gruplama + toplam (flush'ta yayar)
+    FieldPredicates.java       YENİ  "alan işleç değer" → tip denetimli koşul
+    ProjectionStage.java       DEĞİŞTİ  alan erişimi LogFields'tan
+    ParserStage, PredicateFilterStage   DEĞİŞTİ  Summarizable (özet satırı)
+  model/LogFields.java         YENİ  alan adı → erişimci (tek doğruluk kaynağı)
+  core/
+    Stage.java                 DEĞİŞTİ  flush(Emitter) akış sonu kancası
+    Pipeline.java              DEĞİŞTİ  flush çağrısı, Pipeline.assemble(...)
+    Summarizable.java          YENİ
+  io/FileSink, ConsoleSink     DEĞİŞTİ  Summarizable; FileSink üst klasörü oluşturur
+  cli/CliPipeline.java         YENİ  Artım 3 bayraklarından pipeline (Main'den taşındı)
+resources/META-INF/services/   YENİ  logflow.config.{Stage,Source,Sink}Factory kayıt dosyaları
+configs/                       YENİ  error-report.yaml, api-traffic.yaml, bandwidth-by-client.yaml
+configs/invalid/               YENİ  5 hatalı örnek (README'deki hata mesajları)
 ```
 
 ## Testleri Çalıştırma
 ```
-mvn test          # 47 test
+mvn test          # 87 test
 mvn verify        # + JaCoCo kapsama raporu: target/site/jacoco/index.html
 ```
-IntelliJ IDEA: `pom.xml`'i Maven projesi olarak açın, `test` klasörüne sağ tık > **Run 'All Tests'**.
 
-| Test sınıfı | Test sayısı |
-|---|---:|
-| `ParserStageTest` | 12 |
-| `PredicateFilterStageTest` | 8 |
-| `ProjectionStageTest` | 6 |
-| `PipelineTest` (builder + yaşam döngüsü) | 6 |
-| `FileSinkTest` | 5 |
-| `CliOptionsTest` | 4 |
-| `PipelineIntegrationTest` | 2 |
-| `ConsoleSinkTest`, `LogRecordTest` | 2 + 2 |
-| **Toplam** | **47** |
+| Test sınıfı | Test | Ne doğrular |
+|---|---:|---|
+| `PipelineLoaderTest` | 17 | **geçerli yapılandırma, bilinmeyen aşama türü, eksik parametre, yanlış türde parametre, boş işlem hattı** + tip uyumsuz sıra, bilinmeyen parametre, eksik kaynak dosyası, YAML sözdizimi; her hatada çıktı dosyasının OLUŞMADIĞI |
+| `ConfigsIntegrationTest` | 5 | depodaki 3 yapılandırma → 3 farklı çıktı; `configs/invalid/*` hepsi reddedilir |
+| `MiniYamlTest` | 5 | ödevdeki örnek biçim, skaler tipler, listeler, yorumlar, satır numaralı hatalar |
+| `StageRegistryTest` | 4 | ServiceLoader keşfi, tekrar kayıt reddi, **yükleyici değişmeden yeni aşama** |
+| `FieldPredicatesTest`, `AggregateStageTest` | 4 + 2 | işleçler, tip hataları, gruplama/sıralama |
+| Önceki artımlar | 50 | Parser, filtre, projeksiyon, FileSink, Pipeline (flush dahil), CLI |
+| **Toplam** | **87** | |
 
 ## Satır Kapsama (Line Coverage — JaCoCo)
 
 | Paket | Satır kapsaması |
 |---|---|
-| `logflow.stage` | **%96** (PredicateFilterStage %100, ProjectionStage %100, ParserStage %92) |
-| `logflow.core` | **%96** (PipelineBuilder %100) |
-| `logflow.cli` | **%100** |
-| `logflow.model` | **%100** |
-| `logflow.io` | **%80** (FileSink %84) |
+| `logflow.config` | **%87** (PipelineLoader %89, MiniYaml %88, StageRegistry %97) |
+| `logflow.plugins` | **%90** |
+| `logflow.stage` | **%96** |
+| `logflow.core` | **%93** |
+| `logflow.model` | **%97** |
+| `logflow.io` | **%84** |
+| `logflow.cli` | %75 (CliPipeline yalnızca elle denendi) |
 | `logflow` (Main) | %0 — yalnızca kurulum kodu, elle denendi |
-| `logflow.experiment` | %0 — deney programı, test kodu değil |
-| **Tüm proje (deney hariç)** | **%78** |
+| **Tüm proje (deney programı hariç)** | **%86** |
 
 ## Teslim
-Etiket: `v3` — değişiklikler için `CHANGELOG.md`, mimari ve sıralama deneyi için `ARCHITECTURE.md`.
+Etiket: `v4` — değişiklikler: `CHANGELOG.md`; yapılandırma şeması ve mimari: `ARCHITECTURE.md`.

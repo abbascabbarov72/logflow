@@ -1,0 +1,18 @@
+# İstemci bazında bant genişliği: her IP için istek sayısı ve toplam bayt, büyükten küçüğe.
+pipeline:
+  name: bandwidth-by-client
+
+  source:
+    type: file
+    params: { path: data/access-small.log }
+
+  stages:
+    - type: parse
+      params: { format: clf }
+
+    - type: aggregate
+      params: { groupBy: clientIp, sum: bytes }
+
+  sink:
+    type: file
+    params: { path: output/bandwidth-by-client.txt }

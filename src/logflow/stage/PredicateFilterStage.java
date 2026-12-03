@@ -2,13 +2,14 @@ package logflow.stage;
 
 import logflow.core.Emitter;
 import logflow.core.Stage;
+import logflow.core.Summarizable;
 import logflow.model.LogRecord;
 
 import java.util.Objects;
 import java.util.function.Predicate;
 
 /** Bir kaydı yalnızca koşul sağlanıyorsa iletir; sağlamıyorsa sessizce eler. */
-public final class PredicateFilterStage implements Stage<LogRecord, LogRecord> {
+public final class PredicateFilterStage implements Stage<LogRecord, LogRecord>, Summarizable {
 
     private final String name;
     private final Predicate<LogRecord> predicate;
@@ -39,4 +40,9 @@ public final class PredicateFilterStage implements Stage<LogRecord, LogRecord> {
     public long evaluatedCount() { return evaluated; }
 
     public long passedCount() { return passed; }
+
+    @Override
+    public String summary() {
+        return "filtre " + name + ": " + evaluated + " kayıt değerlendirildi, " + passed + " geçti";
+    }
 }

@@ -2,6 +2,7 @@ package logflow.stage;
 
 import logflow.core.Emitter;
 import logflow.core.Stage;
+import logflow.core.Summarizable;
 import logflow.model.LogRecord;
 
 import java.time.Instant;
@@ -21,7 +22,7 @@ import java.util.regex.Pattern;
  * Hatalı satırlar bu hafta yalnızca ATLANIR ve SAYILIR. Doğru ele alınmaları
  * (hata kuyruğu, raporlama) 5. haftada eklenecek — mimari katman katman büyür.
  */
-public final class ParserStage implements Stage<String, LogRecord> {
+public final class ParserStage implements Stage<String, LogRecord>, Summarizable {
 
     private static final Pattern CLF = Pattern.compile(
             "^(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+\\[([^\\]]+)]\\s+"
@@ -42,6 +43,11 @@ public final class ParserStage implements Stage<String, LogRecord> {
         } else {
             out.emit(record);
         }
+    }
+
+    @Override
+    public String summary() {
+        return "ayrıştırıcı: " + skipped + " hatalı satır atlandı";
     }
 
     /** Ayrıştırılamayan (atlanan) satır sayısı. */

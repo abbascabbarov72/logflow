@@ -142,6 +142,38 @@ class PipelineTest {
     }
 
     @Test
+    void flushAkisSonundaYukaridanAsagiyaCagrilir() {
+        // Biriktiren aşama: tüm girdileri toplar, akış sonunda tek bir toplam yayar.
+        Stage<String, Integer> toplayici = new Stage<>() {
+            int toplam;
+
+            @Override
+            public void process(String in, Emitter<Integer> out) {
+                toplam += in.length();
+            }
+
+            @Override
+            public void flush(Emitter<Integer> out) {
+                out.emit(toplam);
+            }
+        };
+        // Ardından gelen aşama da flush edilen değeri normal şekilde işlemeli.
+        Stage<Integer, String> metin = (n, out) -> out.emit("toplam=" + n);
+
+        CollectingEmitter<String> c = new CollectingEmitter<>();
+        PipelineBuilder.from(kaynak("ab", "cde")).via(toplayici).via(metin).to(c::emit).run();
+        assertEquals(List.of("toplam=5"), c.items());
+    }
+
+    @Test
+    void assembleTipsizBilesenlerleKurar() {
+        CollectingEmitter<Object> c = new CollectingEmitter<>();
+        Stage<String, Integer> uzunluk = (s, out) -> out.emit(s.length());
+        Pipeline.assemble(kaynak("abc"), List.of(uzunluk), c::emit).run();
+        assertEquals(List.of(3), c.items());
+    }
+
+    @Test
     void pipelineFromKisayoluBuilderDondurur() {
         CollectingEmitter<String> c = new CollectingEmitter<>();
         Pipeline.from(kaynak("z")).to(c::emit).run();

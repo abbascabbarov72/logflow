@@ -1,6 +1,7 @@
 package logflow.io;
 
 import logflow.core.Sink;
+import logflow.core.Summarizable;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -14,7 +15,7 @@ import java.nio.file.Path;
  * Yazma arabelleklidir: close() çağrılmazsa arabellekte kalan çıktı sessizce kaybolur.
  * Bu yüzden dosya open()'da açılır, close()'da mutlaka kapatılır (Pipeline finally'de çağırır).
  */
-public final class FileSink implements Sink<Object> {
+public final class FileSink implements Sink<Object>, Summarizable {
 
     private final Path file;
     private BufferedWriter writer;
@@ -24,9 +25,14 @@ public final class FileSink implements Sink<Object> {
         this.file = file;
     }
 
+    /** Dosyayı açar; üst klasör yoksa oluşturur (ör. output/). */
     @Override
     public void open() {
         try {
+            Path parent = file.toAbsolutePath().getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException("Çıktı dosyası açılamadı: " + file, e);
@@ -63,5 +69,10 @@ public final class FileSink implements Sink<Object> {
 
     public long count() {
         return count;
+    }
+
+    @Override
+    public String summary() {
+        return count + " kayıt " + file + " dosyasına yazıldı";
     }
 }

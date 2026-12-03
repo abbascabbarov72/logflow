@@ -1,0 +1,9 @@
+# HATALI ÖRNEK: filtre, ayrıştırmadan önce gelemez (filtre LogRecord bekler, kaynak String üretir)
+pipeline:
+  name: hatali-5
+  source: { type: file, params: { path: data/access-small.log } }
+  stages:
+    - type: filter
+      params: { field: status, op: ">=", value: 400 }
+    - type: parse
+  sink: { type: console }

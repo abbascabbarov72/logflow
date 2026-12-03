@@ -1,0 +1,21 @@
+# API trafiği: yalnızca /api altındaki istekler; istemci kimliği (IP, user agent) çıkarılır.
+pipeline:
+  name: api-traffic
+
+  source:
+    type: file
+    params: { path: data/access-small.log }
+
+  stages:
+    - type: parse
+      params: { format: clf }
+
+    - type: filter
+      params: { field: path, op: startsWith, value: /api }
+
+    - type: project
+      params: { fields: [timestamp, method, path, status, bytes] }
+
+  sink:
+    type: file
+    params: { path: output/api-traffic.txt }

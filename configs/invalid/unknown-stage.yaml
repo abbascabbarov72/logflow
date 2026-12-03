@@ -1,0 +1,9 @@
+# HATALI ÖRNEK: 'filtre' diye bir aşama türü yok (doğrusu: filter)
+pipeline:
+  name: hatali-1
+  source: { type: file, params: { path: data/access-small.log } }
+  stages:
+    - type: parse
+    - type: filtre
+      params: { field: status, op: ">=", value: 400 }
+  sink: { type: console }

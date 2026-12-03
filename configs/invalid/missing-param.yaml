@@ -1,0 +1,9 @@
+# HATALI ÖRNEK: filter aşamasında zorunlu 'op' parametresi eksik
+pipeline:
+  name: hatali-2
+  source: { type: file, params: { path: data/access-small.log } }
+  stages:
+    - type: parse
+    - type: filter
+      params: { field: status, value: 400 }
+  sink: { type: console }

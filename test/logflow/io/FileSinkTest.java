@@ -63,8 +63,19 @@ class FileSinkTest {
     }
 
     @Test
-    void acilamayanDosyaAnlasilirHataVerir() {
-        FileSink sink = new FileSink(dir.resolve("olmayan-klasor").resolve("z.txt"));
+    void ustKlasorYoksaOlusturur() throws IOException {
+        Path f = dir.resolve("yeni-klasor").resolve("alt").resolve("z.txt");
+        FileSink sink = new FileSink(f);
+        sink.open();
+        sink.consume("x");
+        sink.close();
+        assertEquals(List.of("x"), Files.readAllLines(f));
+    }
+
+    @Test
+    void acilamayanDosyaAnlasilirHataVerir() throws IOException {
+        Path dosya = Files.writeString(dir.resolve("bir-dosya"), "klasör değil");
+        FileSink sink = new FileSink(dosya.resolve("z.txt"));
         assertThrows(UncheckedIOException.class, sink::open);
     }
 }

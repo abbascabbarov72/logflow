@@ -1,0 +1,9 @@
+# HATALI ÖRNEK: status sayısal bir alan, 'value' metin verilmiş
+pipeline:
+  name: hatali-3
+  source: { type: file, params: { path: data/access-small.log } }
+  stages:
+    - type: parse
+    - type: filter
+      params: { field: status, op: ">=", value: "dört yüz" }
+  sink: { type: console }

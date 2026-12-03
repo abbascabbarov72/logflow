@@ -1,11 +1,12 @@
 package logflow.io;
 
 import logflow.core.Sink;
+import logflow.core.Summarizable;
 
 import java.io.PrintStream;
 
 /** Her kaydı okunabilir, tek satırlık bir biçimde konsola yazar. */
-public final class ConsoleSink implements Sink<Object> {
+public final class ConsoleSink implements Sink<Object>, Summarizable {
 
     private final PrintStream out;
     private long count;
@@ -31,5 +32,10 @@ public final class ConsoleSink implements Sink<Object> {
 
     public long count() {
         return count;
+    }
+
+    @Override
+    public String summary() {
+        return count + " kayıt yazdırıldı";
     }
 }

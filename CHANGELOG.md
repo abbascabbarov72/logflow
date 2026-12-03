@@ -1,5 +1,38 @@
 # Değişiklik Günlüğü
 
+## v4 — Artım 4: Yapılandırma Odaklı Birleştirme ve Aşama Kaydı
+
+**Eklenen dosyalar**
+- `src/logflow/config/` — `MiniYaml`, `PipelineLoader`, `StageRegistry`, `StageFactory`,
+  `SourceFactory`, `SinkFactory`, `Params`, `ConfigException`, `LoadedPipeline`
+- `src/logflow/plugins/` — `ParseStageFactory`, `FilterStageFactory`, `ProjectStageFactory`,
+  `AggregateStageFactory`, `FileSourceFactory`, `FileSinkFactory`, `ConsoleSinkFactory`
+- `resources/META-INF/services/logflow.config.{StageFactory,SourceFactory,SinkFactory}` — ServiceLoader kayıtları
+- `src/logflow/stage/AggregateStage.java`, `src/logflow/stage/FieldPredicates.java`
+- `src/logflow/model/LogFields.java`, `src/logflow/core/Summarizable.java`, `src/logflow/cli/CliPipeline.java`
+- `configs/error-report.yaml`, `configs/api-traffic.yaml`, `configs/bandwidth-by-client.yaml`
+- `configs/invalid/` — 5 hatalı örnek yapılandırma
+- Testler: `PipelineLoaderTest` (17), `ConfigsIntegrationTest` (5), `MiniYamlTest` (5),
+  `StageRegistryTest` (4), `FieldPredicatesTest` (4), `AggregateStageTest` (2)
+
+**Değiştirilen dosyalar**
+- `src/logflow/core/Stage.java` — `flush(Emitter)` akış sonu kancası (varsayılan, geriye uyumlu)
+- `src/logflow/core/Pipeline.java` — kaynak bitince aşamaları flush eder; `Pipeline.assemble(...)`
+- `src/logflow/Main.java` — `--config` desteği; yapılandırma/çalışma zamanı hatalarını ayırır
+  (çıkış kodu 2 / 1); v3 bayrak kurulumu `CliPipeline`'a taşındı
+- `src/logflow/stage/ProjectionStage.java` — alan erişimi `LogFields`'tan
+- `src/logflow/stage/ParserStage.java`, `PredicateFilterStage.java`, `io/ConsoleSink.java`,
+  `io/FileSink.java` — `Summarizable`; `FileSink` üst klasörü oluşturur
+- `build.bat` — **hata düzeltmesi:** önceki sürüm tam yolları bir dosyaya yazıyordu; klasör adında
+  boşluk veya Türkçe karakter (ör. `Masaüstü\yazilim mimarisi`) olunca `javac` başarısız oluyordu.
+  Artık göreli yollar kullanılıyor ve `resources/` de kopyalanıyor. `build.sh` de `resources/`'ı kopyalar.
+- `logflow.bat` — betiğin bulunduğu klasördeki `out/`'u kullanır
+- `test/logflow/core/PipelineTest.java` (flush, assemble), `test/logflow/io/FileSinkTest.java` (üst klasör)
+- `pom.xml` (`resources` dizini, sürüm 4.0), `.gitignore` (`output/`), `README.md`, `ARCHITECTURE.md`
+
+**Değişmeyen dosyalar**
+- `Emitter`, `Source`, `Sink`, `PipelineBuilder`, `LogRecord`, `ProjectedRecord`, `FileLineSource`, `Filters`
+
 ## v3 — Artım 3: Filtreleme, Projeksiyon ve Pipeline Builder
 
 **Eklenen dosyalar**

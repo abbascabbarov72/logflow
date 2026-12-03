@@ -1,0 +1,5 @@
+# Aşama türleri — yeni bir aşama eklemek için buraya bir satır ekleyin.
+logflow.plugins.ParseStageFactory
+logflow.plugins.FilterStageFactory
+logflow.plugins.ProjectStageFactory
+logflow.plugins.AggregateStageFactory

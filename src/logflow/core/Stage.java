@@ -8,8 +8,15 @@ package logflow.core;
 public interface Stage<I, O> {
     void process(I input, Emitter<O> out) throws StageException;
 
-    /** Yaşam döngüsü kancası — bu hafta kullanılmıyor. */
+    /** Yaşam döngüsü: kayıtlar akmaya başlamadan önce. */
     default void open() {}
+
+    /**
+     * Akış sonu sinyali: kaynak tükendiğinde, close()'dan önce çağrılır.
+     * Biriktiren aşamalar (ör. toplama/aggregate) sonuçlarını burada yayar.
+     * Pipeline, aşamaları yukarıdan aşağıya sırayla flush eder.
+     */
+    default void flush(Emitter<O> out) throws StageException {}
 
     default void close() {}
 }

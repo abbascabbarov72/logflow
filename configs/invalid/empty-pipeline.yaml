@@ -1,0 +1,6 @@
+# HATALI ÖRNEK: işlem hattında hiç aşama yok
+pipeline:
+  name: hatali-4
+  source: { type: file, params: { path: data/access-small.log } }
+  stages: []
+  sink: { type: console }
