@@ -1,0 +1,4 @@
+# Windows betikleri her ortamda CRLF, Unix betikleri LF satır sonuyla çıkarılır.
+*.bat    text eol=crlf
+*.sh     text eol=lf
+logflow  text eol=lf

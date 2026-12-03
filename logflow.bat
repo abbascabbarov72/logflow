@@ -1,2 +1,2 @@
 @echo off
-java -cp out logflow.Main %*
+java -cp "%~dp0out" logflow.Main %*
