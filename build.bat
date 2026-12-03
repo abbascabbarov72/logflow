@@ -1,6 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 rem Kaynaklar goreli yolla derlenir (klasor adindaki bosluk/Turkce karakter sorun cikarmaz).
+cd /d "%~dp0"
 if exist out rmdir /s /q out
 mkdir out
 set SRCS=src\logflow\*.java
