@@ -1,5 +1,33 @@
 # Değişiklik Günlüğü
 
+## v3 — Artım 3: Filtreleme, Projeksiyon ve Pipeline Builder
+
+**Eklenen dosyalar**
+- `src/logflow/stage/PredicateFilterStage.java` — `Predicate<LogRecord>` ile eleme, sayaçlar
+- `src/logflow/stage/Filters.java` — `minStatus`, `pathPrefix`, `between` koşulları
+- `src/logflow/stage/ProjectionStage.java` — alan alt kümesi (veri minimizasyonu)
+- `src/logflow/model/ProjectedRecord.java` — projeksiyon çıktısı
+- `src/logflow/io/FileSink.java` — dosyaya yazan, `open()/close()` uygulayan sink
+- `src/logflow/io/LineFormat.java` — sink'lerin ortak satır biçimi
+- `src/logflow/core/PipelineBuilder.java` — akıcı `from/via/to` kurucusu
+- `src/logflow/cli/CliOptions.java` — `--min-status`, `--path-prefix`, `--fields`, `--since`, `--until`, `--out`
+- `src/logflow/experiment/OrderingExperiment.java` — filtre sıralama deneyi
+- Testler: `PredicateFilterStageTest` (8), `ProjectionStageTest` (6), `FileSinkTest` (5),
+  `CliOptionsTest` (4), `PipelineIntegrationTest` (2), `testing/Records.java`, `test/fixtures/access-mini.log`
+
+**Değiştirilen dosyalar**
+- `src/logflow/core/Sink.java` — `open()/close()` varsayılan kancaları (geriye uyumlu)
+- `src/logflow/core/Pipeline.java` — sink yaşam döngüsü (`finally` ile kapatma); iç `Builder`
+  kaldırıldı, `Pipeline.from(...)` artık `PipelineBuilder` döndürür (`then` → `via`)
+- `src/logflow/io/ConsoleSink.java` — `Sink<Object>`; biçim `LineFormat`'a taşındı
+- `src/logflow/Main.java` — komut satırı seçeneklerine göre pipeline kurar, filtre özetleri
+- `src/logflow/core/StageException.java`, `PipelineException.java` — `serialVersionUID`
+- `test/logflow/core/PipelineTest.java` — `via`, yaşam döngüsü sırası ve builder testleri (6)
+- `README.md`, `ARCHITECTURE.md` (sıralama deneyi), `pom.xml` (sürüm 3.0)
+
+**Değişmeyen dosyalar**
+- `Stage`, `Emitter`, `Source`, `ParserStage`, `LogRecord`, `FileLineSource`
+
 ## v2 — Artım 2: Tipli Kayıtlar ve İlk Gerçek Filtre
 
 **Eklenen dosyalar**

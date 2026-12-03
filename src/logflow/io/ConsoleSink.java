@@ -1,15 +1,14 @@
 package logflow.io;
 
 import logflow.core.Sink;
-import logflow.model.LogRecord;
 
 import java.io.PrintStream;
 
-/** Her LogRecord'u okunabilir, tek satırlık bir biçimde konsola yazar. */
-public final class ConsoleSink implements Sink<LogRecord> {
+/** Her kaydı okunabilir, tek satırlık bir biçimde konsola yazar. */
+public final class ConsoleSink implements Sink<Object> {
 
     private final PrintStream out;
-    private int count;
+    private long count;
 
     public ConsoleSink() {
         this(System.out);
@@ -20,18 +19,17 @@ public final class ConsoleSink implements Sink<LogRecord> {
     }
 
     @Override
-    public void consume(LogRecord r) {
-        out.println(format(r));
+    public void consume(Object item) {
+        out.println(LineFormat.of(item));
         count++;
     }
 
-    /** Örn: 2026-09-28T07:00:08Z 192.0.2.36 GET /products 200 24499B "curl/8.4.0" */
-    public static String format(LogRecord r) {
-        return r.timestamp() + " " + r.clientIp() + " " + r.method() + " " + r.path()
-                + " " + r.status() + " " + r.bytes() + "B \"" + r.userAgent() + "\"";
+    @Override
+    public void close() {
+        out.flush();
     }
 
-    public int count() {
+    public long count() {
         return count;
     }
 }

@@ -86,3 +86,105 @@ kayda ekleyecek. Kayıt tipini her seferinde değiştirmek yerine bu eşleme kul
 - *Ayrıştırıcı testi dosya okumuyor — nasıl?* `Stage` girdisini nereden aldığını bilmez;
   testte ona doğrudan bir `String` verilir ve çıktılar `CollectingEmitter` ile toplanır.
   Böylece testler hızlı, tekrarlanabilir ve dosya sisteminden bağımsızdır.
+
+---
+
+# Artım 3 — Bileşim: Filtreleme, Projeksiyon ve Pipeline Builder
+
+**Mimari odak:** modülerlik; bileşilebilirlik; aşama düzeyinde tek sorumluluk.
+
+```
+FileLineSource -> ParserStage -> PredicateFilterStage* -> [ProjectionStage] -> FileSink | ConsoleSink
+   String           LogRecord          LogRecord              ProjectedRecord
+```
+
+## Yeni bileşenler
+| Bileşen | Tek sorumluluğu |
+|---|---|
+| `PredicateFilterStage` | `Predicate<LogRecord>` sağlanırsa kaydı iletir, sağlanmazsa eler |
+| `Filters` | Hazır koşullar: `minStatus`, `pathPrefix`, `between` (zaman aralığı) |
+| `ProjectionStage` | Kaydı seçilen alanlara indirger → `ProjectedRecord` |
+| `FileSink` | Dosyaya yazar; `open()`'da açar, `close()`'da kapatır |
+| `PipelineBuilder` | Akıcı kurulum: `from(...).via(...).via(...).to(...)` |
+| `CliOptions` | Komut satırı argümanlarını ayrıştırır ve doğrular (pipeline kurmaz) |
+
+**Filtre ile dönüştürücü aynı mimari öğedir:** `PredicateFilterStage` (0 veya 1 çıktı) ve
+`ProjectionStage` (her zaman 1, ama farklı tipte çıktı) aynı `Stage<I,O>` arayüzünü uygular.
+Pipeline ikisini ayırt etmez; Artım 1'deki "`process` değer döndürmez, `Emitter`'a yayar"
+kararı burada karşılığını verir.
+
+## Yaşam döngüsü kancaları artık süs değil
+`Sink` arayüzüne `open()/close()` varsayılan metotları eklendi (mevcut sink'ler değişmeden
+derlenir). `Pipeline.run()` sırası: sink açılır → stage'ler açılır → kayıtlar itilir →
+stage'ler ters sırada kapanır → sink kapanır. Kapatma `finally` içindedir, yani hata olsa da yapılır.
+
+`FileSink` arabellekli yazar. `FileSinkTest.closeCagrilmadanArabellektekiVeriDosyadaYoktur`
+testi bu dersi gösterir: `close()` çağrılmadan önce dosya boyutu **0 bayt**tır; veri ancak
+`close()` ile diske iner. Yazma akışını hiç kapatmayan bir sink çıktıyı sessizce kaybeder.
+
+## Veri minimizasyonu
+`ProjectionStage` yalnızca istenen alanları aşağı akıtır. Örneğin hata raporu için
+`--fields timestamp,status,path` seçilirse `clientIp` ve `userAgent` (kişisel veri sayılabilir)
+çıktı dosyasına hiç ulaşmaz. Çıktı küçülür, gizlilik riski azalır.
+
+## Builder: neden ve nasıl
+- `via()` her çağrıda **yeni** bir builder döndürür (değişmez), ara adımlar güvenle dallandırılabilir.
+- Tip parametresi `T`, zincirin o noktasındaki kayıt tipidir: `ProjectionStage`'den sonra
+  `PredicateFilterStage` eklemek **derleme hatasıdır** (çünkü artık `LogRecord` değil `ProjectedRecord` akıyor).
+- Builder, 4. haftada yerini yapılandırma dosyasına bırakacak; şimdilik pipeline'ı
+  komut satırı argümanlarına göre `Main` kuruyor.
+
+## Sıralama deneyi
+
+**Soru:** İki filtrenin sırası değişirse sonuç ve performans değişir mi?
+
+**Yöntem:** `logflow.experiment.OrderingExperiment` — `data/access-small.log` 5000 kez
+tekrarlanarak **1.000.000 satır** elde edildi. Her sıra için 3 ısınma + 7 ölçüm turu yapıldı,
+medyan süre alındı. Her filtre kaç kez değerlendirildiğini sayar (`evaluatedCount`).
+Ortam: JDK 26, Windows 11, tek iş parçacığı.
+
+```
+java -cp out logflow.experiment.OrderingExperiment data/access-small.log 5000
+```
+
+**Sonuçlar:**
+
+| Deney | Sıra | 1. filtre | 2. filtre | Toplam değerlendirme | Medyan süre | Çıktı |
+|---|---|---:|---:|---:|---:|---|
+| 1) Ham satır + Parser | A: status>=400 → /api | 1.000.000 | 310.000 | 1.310.000 | 1831 ms | 45.000 kayıt |
+| | B: /api → status>=400 | 1.000.000 | 120.000 | 1.120.000 | 1816 ms | **aynı** |
+| 2) Ayrıştırılmış, iki ucuz filtre | A: status>=400 → /api | 1.000.000 | 310.000 | 1.310.000 | 42 ms | 45.000 kayıt |
+| | B: /api → status>=400 | 1.000.000 | 120.000 | 1.120.000 | 46 ms | **aynı** |
+| 3) Ayrıştırılmış, ucuz + pahalı (regex) | A: status>=400 → bot-regex | 1.000.000 | 310.000 | 1.310.000 | **381 ms** | 100.000 kayıt |
+| | B: bot-regex → status>=400 | 1.000.000 | 370.000 | 1.370.000 | **1023 ms** | **aynı** |
+
+**Gözlemler:**
+1. **Sonuçlar her durumda birebir aynı** (filtreler birbirinden bağımsız koşullardır; sıralama
+   değişmeli/commutative). Bu, aşamaların gerçekten bileşilebilir olduğunu gösterir.
+2. **Maliyet sıraya bağlıdır.** Daha seçici filtre önce gelirse ikinci filtreye daha az kayıt
+   ulaşır: `/api` filtresi kayıtların %12'sini, `status>=400` ise %31'ini geçirir; bu yüzden B
+   sırası %15 daha az değerlendirme yapar.
+3. **Ancak süre farkı, filtrenin maliyetine bağlıdır.** İki ucuz filtrede (deney 2) fark ölçüm
+   gürültüsü içinde kalır. Tam pipeline'da (deney 1) sürenin **~%97'si ayrıştırmaya** gider,
+   filtre sırası neredeyse fark etmez. Pahalı bir filtre (regex) söz konusu olduğunda ise
+   (deney 3) ucuz filtreyi öne almak süreyi **~2,7 kat** kısaltır.
+4. **Kural:** ucuz ve seçici filtreleri öne, pahalı filtreleri arkaya koy.
+
+**Ayrıştırmadan önce filtreleme mümkün değil:** filtreler `LogRecord` alanlarına (status, path)
+bakar; bu alanlar ancak `ParserStage`'den sonra vardır. Builder'ın tip parametresi bunu
+derleme zamanında zorlar: `PipelineBuilder<String>`'e `PredicateFilterStage` eklenemez.
+
+**Projeksiyondan önce mi sonra mı filtrelemek — gerçek bir ödünleşim:**
+- *Önce filtrele, sonra projekte et* (bizim tercihimiz): filtre kaydın tüm alanlarını görebilir
+  (ör. `userAgent` ile bot elemek mümkün) ve elenen kayıtlar için projeksiyon hiç yapılmaz.
+- *Önce projekte et, sonra filtrele*: aşağı akan kayıt küçülür (bellek, ağ, gizlilik açısından
+  daha iyi), ama filtre yalnızca projeksiyonda **kalan** alanlara bakabilir; atılan bir alanla
+  filtrelemek artık imkânsızdır. Bizim tasarımımızda bu hata derleme zamanında yakalanır.
+
+## Demo soruları
+- *Yeni aşamaları eklemek için hangi mevcut dosyalar değişti?* `Sink` (geriye uyumlu
+  `open/close`), `Pipeline` (sink yaşam döngüsü + builder'a taşındı), `ConsoleSink`
+  (`Sink<Object>`), `Main` (CLI). `ParserStage`, `FileLineSource`, `LogRecord`, `Stage`,
+  `Emitter`, `Source` **hiç değişmedi**.
+- *Neden FileSink close() çağırmak zorunda?* `BufferedWriter` veriyi bellekte biriktirir;
+  `close()` arabelleği boşaltıp dosyayı kapatır. Bkz. `FileSinkTest`.

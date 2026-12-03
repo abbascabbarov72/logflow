@@ -1,0 +1,7 @@
+192.0.2.1 - - [28/Sep/2026:07:00:01 +0000] "GET / HTTP/1.1" 200 512 "-" "Mozilla/5.0 (X11; Linux x86_64)"
+192.0.2.2 - - [28/Sep/2026:07:00:02 +0000] "GET /api/items/7 HTTP/1.1" 404 120 "-" "curl/8.4.0"
+192.0.2.3 - - [28/Sep/2026:07:00:03 +0000] "POST /api/items HTTP/1.1" 201 64 "-" "curl/8.4.0"
+bu satir bozuk
+192.0.2.4 - - [28/Sep/2026:07:00:04 +0000] "GET /login HTTP/1.1" 401 88 "-" "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
+192.0.2.5 - - [28/Sep/2026:07:00:05 +0000] "GET /api/orders HTTP/1.1" 500 0 "-" "Googlebot/2.1"
+192.0.2.6 - - [28/Sep/2026:07:00:06 +0000] "GET /static/app.js HTTP/1.1" 304 - "-" "Mozilla/5.0 (X11; Linux x86_64)"

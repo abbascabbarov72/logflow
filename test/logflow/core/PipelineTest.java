@@ -8,6 +8,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class PipelineTest {
@@ -20,10 +21,54 @@ class PipelineTest {
         };
     }
 
+    /** open/close olaylarını kaydeden sink. */
+    private static final class KayitliSink implements Sink<Object> {
+        final List<String> olaylar;
+        final List<Object> gelenler = new ArrayList<>();
+
+        KayitliSink(List<String> olaylar) {
+            this.olaylar = olaylar;
+        }
+
+        @Override
+        public void open() {
+            olaylar.add("sink-open");
+        }
+
+        @Override
+        public void consume(Object item) {
+            gelenler.add(item);
+        }
+
+        @Override
+        public void close() {
+            olaylar.add("sink-close");
+        }
+    }
+
+    private static Stage<String, String> kayitliStage(String ad, List<String> olaylar) {
+        return new Stage<>() {
+            @Override
+            public void process(String in, Emitter<String> out) {
+                out.emit(in);
+            }
+
+            @Override
+            public void open() {
+                olaylar.add(ad + "-open");
+            }
+
+            @Override
+            public void close() {
+                olaylar.add(ad + "-close");
+            }
+        };
+    }
+
     @Test
     void stageOlmadanKaynaktanSinkeIter() {
         CollectingEmitter<String> c = new CollectingEmitter<>();
-        Pipeline.from(kaynak("a", "b")).to(c::emit).run();
+        PipelineBuilder.from(kaynak("a", "b")).to(c::emit).run();
         assertEquals(List.of("a", "b"), c.items());
     }
 
@@ -36,12 +81,25 @@ class PipelineTest {
             }
         };
         CollectingEmitter<Integer> c = new CollectingEmitter<>();
-        Pipeline.from(kaynak("ab", "abc", "abcd")).then(uzunluk).then(ciftler).to(c::emit).run();
+        PipelineBuilder.from(kaynak("ab", "abc", "abcd")).via(uzunluk).via(ciftler).to(c::emit).run();
         assertEquals(List.of(2, 4), c.items());
     }
 
     @Test
-    void stageHatasiPipelineExceptionaSarilirVeCloseCagrilir() {
+    void yasamDongusuSirasiDogru() {
+        List<String> olaylar = new ArrayList<>();
+        KayitliSink sink = new KayitliSink(olaylar);
+        PipelineBuilder.from(kaynak("x"))
+                .via(kayitliStage("s1", olaylar))
+                .via(kayitliStage("s2", olaylar))
+                .to(sink)
+                .run();
+        assertEquals(List.of("sink-open", "s1-open", "s2-open", "s2-close", "s1-close", "sink-close"), olaylar);
+        assertEquals(List.of("x"), sink.gelenler);
+    }
+
+    @Test
+    void stageHatasiPipelineExceptionaSarilirVeHerSeyKapatilir() {
         List<String> olaylar = new ArrayList<>();
         Stage<String, String> bozuk = new Stage<>() {
             @Override
@@ -60,8 +118,33 @@ class PipelineTest {
             }
         };
         PipelineException e = assertThrows(PipelineException.class,
-                () -> Pipeline.from(kaynak("x")).then(bozuk).to(s -> { }).run());
+                () -> PipelineBuilder.from(kaynak("x")).via(bozuk).to(new KayitliSink(olaylar)).run());
         assertInstanceOf(StageException.class, e.getCause());
-        assertEquals(List.of("open", "close"), olaylar);
+        assertEquals(List.of("sink-open", "open", "close", "sink-close"), olaylar);
+    }
+
+    @Test
+    void builderDegismezdirDallandirilabilir() {
+        PipelineBuilder<String> kok = PipelineBuilder.from(kaynak("a", "bb"));
+        PipelineBuilder<Integer> dal = kok.via((s, out) -> out.emit(s.length()));
+        assertNotSame(kok, dal);
+
+        CollectingEmitter<String> c1 = new CollectingEmitter<>();
+        CollectingEmitter<Integer> c2 = new CollectingEmitter<>();
+        Pipeline p1 = kok.to(c1::emit);
+        Pipeline p2 = dal.to(c2::emit);
+        p1.run();
+        p2.run();
+        assertEquals(0, p1.stageCount());
+        assertEquals(1, p2.stageCount());
+        assertEquals(List.of("a", "bb"), c1.items());
+        assertEquals(List.of(1, 2), c2.items());
+    }
+
+    @Test
+    void pipelineFromKisayoluBuilderDondurur() {
+        CollectingEmitter<String> c = new CollectingEmitter<>();
+        Pipeline.from(kaynak("z")).to(c::emit).run();
+        assertEquals(List.of("z"), c.items());
     }
 }

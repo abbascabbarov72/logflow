@@ -1,12 +1,11 @@
 package logflow.core;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Source -> Stage* -> Sink zinciri.
  * Stage'ler sıralı bir listede tutulur; run() kayıtları kaynaktan sink'e iter.
- * Tip uyumu from(...).then(...).to(...) kurucusu ile derleme zamanında denetlenir.
+ * Kurulum {@link PipelineBuilder} ile yapılır (from(...).via(...).to(...)).
  */
 public final class Pipeline {
 
@@ -14,66 +13,55 @@ public final class Pipeline {
     private final List<Stage<?, ?>> stages;
     private final Sink<?> sink;
 
-    private Pipeline(Source<?> source, List<Stage<?, ?>> stages, Sink<?> sink) {
+    Pipeline(Source<?> source, List<Stage<?, ?>> stages, Sink<?> sink) {
         this.source = source;
         this.stages = List.copyOf(stages);
         this.sink = sink;
     }
 
-    public static <T> Builder<T> from(Source<T> source) {
-        return new Builder<>(source, new ArrayList<>());
+    /** Kısayol: {@code PipelineBuilder.from(source)}. */
+    public static <T> PipelineBuilder<T> from(Source<T> source) {
+        return PipelineBuilder.from(source);
     }
 
     public int stageCount() {
         return stages.size();
     }
 
-    /** Stage'leri açar, kayıtları iter, sonunda stage'leri ters sırada kapatır. */
+    /**
+     * Yaşam döngüsü: sink ve stage'ler açılır, kayıtlar itilir; sonunda stage'ler ters
+     * sırada, en son da sink kapatılır. Kapatma, hata olsa bile (finally) yapılır —
+     * aksi halde arabellekte bekleyen çıktı sessizce kaybolur.
+     */
     @SuppressWarnings("unchecked")
     public void run() {
-        for (Stage<?, ?> s : stages) {
-            s.open();
-        }
+        sink.open();
         try {
-            Emitter<Object> next = ((Sink<Object>) sink)::consume;
-            for (int i = stages.size() - 1; i >= 0; i--) {
-                Stage<Object, Object> stage = (Stage<Object, Object>) stages.get(i);
-                Emitter<Object> downstream = next;
-                next = item -> {
-                    try {
-                        stage.process(item, downstream);
-                    } catch (StageException e) {
-                        throw new PipelineException(
-                                "Stage hatası: " + stage.getClass().getSimpleName(), e);
-                    }
-                };
+            for (Stage<?, ?> s : stages) {
+                s.open();
             }
-            ((Source<Object>) source).produce(next);
+            try {
+                Emitter<Object> next = ((Sink<Object>) sink)::consume;
+                for (int i = stages.size() - 1; i >= 0; i--) {
+                    Stage<Object, Object> stage = (Stage<Object, Object>) stages.get(i);
+                    Emitter<Object> downstream = next;
+                    next = item -> {
+                        try {
+                            stage.process(item, downstream);
+                        } catch (StageException e) {
+                            throw new PipelineException(
+                                    "Stage hatası: " + stage.getClass().getSimpleName(), e);
+                        }
+                    };
+                }
+                ((Source<Object>) source).produce(next);
+            } finally {
+                for (int i = stages.size() - 1; i >= 0; i--) {
+                    stages.get(i).close();
+                }
+            }
         } finally {
-            for (int i = stages.size() - 1; i >= 0; i--) {
-                stages.get(i).close();
-            }
-        }
-    }
-
-    /** Tip güvenli kurucu: T, zincirin o noktasındaki kayıt tipidir. */
-    public static final class Builder<T> {
-        private final Source<?> source;
-        private final List<Stage<?, ?>> stages;
-
-        private Builder(Source<?> source, List<Stage<?, ?>> stages) {
-            this.source = source;
-            this.stages = stages;
-        }
-
-        public <R> Builder<R> then(Stage<? super T, R> stage) {
-            List<Stage<?, ?>> copy = new ArrayList<>(stages);
-            copy.add(stage);
-            return new Builder<>(source, copy);
-        }
-
-        public Pipeline to(Sink<? super T> sink) {
-            return new Pipeline(source, stages, sink);
+            sink.close();
         }
     }
 }
