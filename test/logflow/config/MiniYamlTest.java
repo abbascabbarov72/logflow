@@ -93,6 +93,25 @@ class MiniYamlTest {
     }
 
     @Test
+    void kelimeIciKesmeIsaretiYorumuBozmaz() {
+        Map<String, Object> m = map(MiniYaml.parse("name: Abbas'ın raporu # yorum\nb: 'tırnaklı # değil' # yorum\n"));
+        assertEquals("Abbas'ın raporu", m.get("name"));
+        assertEquals("tırnaklı # değil", m.get("b"));
+    }
+
+    @Test
+    void windowsYollari() {
+        Map<String, Object> m = map(MiniYaml.parse("a: 'C:\\out\\x.txt'\nb: C:\\out\\x.txt\nc: \"C:/out/x.txt\"\n"));
+        assertEquals("C:\\out\\x.txt", m.get("a"));
+        assertEquals("C:\\out\\x.txt", m.get("b"));
+        assertEquals("C:/out/x.txt", m.get("c"));
+        // Çift tırnakta \o geçersiz kaçış dizisidir — sessizce bozmak yerine açık hata verilir.
+        ConfigException e = assertThrows(ConfigException.class, () -> MiniYaml.parse("p: \"C:\\out\\x.txt\""));
+        assertTrue(e.getMessage().contains("geçersiz kaçış dizisi"), e.getMessage());
+        assertEquals("a\"b\\c", map(MiniYaml.parse("q: \"a\\\"b\\\\c\"")).get("q"));
+    }
+
+    @Test
     void bosBelgeBosEsleme() {
         assertTrue(map(MiniYaml.parse("  \n# sadece yorum\n")).isEmpty());
     }

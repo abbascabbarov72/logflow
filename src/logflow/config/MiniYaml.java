@@ -285,7 +285,10 @@ public final class MiniYaml {
                     b.append(switch (e) {
                         case 'n' -> '\n';
                         case 't' -> '\t';
-                        default -> e; // \" \\ ve diğerleri
+                        case '"', '\\', '/' -> e;
+                        default -> throw error(lineNo, "çift tırnak içinde geçersiz kaçış dizisi '\\" + e
+                                + "'. Windows yolu için tek tırnak ('C:\\klasor\\dosya.txt'), "
+                                + "tırnaksız yazım ya da / kullanın");
                     });
                 } else {
                     b.append(c);
@@ -366,7 +369,10 @@ public final class MiniYaml {
         return key;
     }
 
-    /** '#' ile başlayan yorumu atar (tırnak içindeki # korunur; # öncesinde boşluk gerekir). */
+    /**
+     * '#' ile başlayan yorumu atar (tırnak içindeki # korunur; # öncesinde boşluk gerekir).
+     * Tırnak yalnızca bir değerin BAŞINDA açılır; "Abbas'ın" gibi kelime içi kesme işareti tırnak değildir.
+     */
     private static String stripComment(String line, int lineNo) {
         char quote = 0;
         for (int i = 0; i < line.length(); i++) {
@@ -375,7 +381,7 @@ public final class MiniYaml {
                 if (c == quote) {
                     quote = 0;
                 }
-            } else if (c == '"' || c == '\'') {
+            } else if ((c == '"' || c == '\'') && (i == 0 || " :[{,-".indexOf(line.charAt(i - 1)) >= 0)) {
                 quote = c;
             } else if (c == '#' && (i == 0 || line.charAt(i - 1) == ' ')) {
                 return line.substring(0, i);

@@ -12,8 +12,8 @@
 - `src/logflow/model/LogFields.java`, `src/logflow/core/Summarizable.java`, `src/logflow/cli/CliPipeline.java`
 - `configs/error-report.yaml`, `configs/api-traffic.yaml`, `configs/bandwidth-by-client.yaml`
 - `configs/invalid/` — 5 hatalı örnek yapılandırma
-- Testler: `PipelineLoaderTest` (17), `ConfigsIntegrationTest` (5), `MiniYamlTest` (5),
-  `StageRegistryTest` (4), `FieldPredicatesTest` (4), `AggregateStageTest` (2)
+- Testler: `PipelineLoaderTest` (17), `ConfigsIntegrationTest` (5), `MiniYamlTest` (7),
+  `StageRegistryTest` (4), `FieldPredicatesTest` (4), `AggregateStageTest` (2) — toplam 89 test
 
 **Değiştirilen dosyalar**
 - `src/logflow/core/Stage.java` — `flush(Emitter)` akış sonu kancası (varsayılan, geriye uyumlu)

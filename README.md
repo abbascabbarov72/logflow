@@ -148,7 +148,7 @@ configs/invalid/               YENİ  5 hatalı örnek (README'deki hata mesajla
 
 ## Testleri Çalıştırma
 ```
-mvn test          # 87 test
+mvn test          # 89 test
 mvn verify        # + JaCoCo kapsama raporu: target/site/jacoco/index.html
 ```
 
@@ -156,11 +156,11 @@ mvn verify        # + JaCoCo kapsama raporu: target/site/jacoco/index.html
 |---|---:|---|
 | `PipelineLoaderTest` | 17 | **geçerli yapılandırma, bilinmeyen aşama türü, eksik parametre, yanlış türde parametre, boş işlem hattı** + tip uyumsuz sıra, bilinmeyen parametre, eksik kaynak dosyası, YAML sözdizimi; her hatada çıktı dosyasının OLUŞMADIĞI |
 | `ConfigsIntegrationTest` | 5 | depodaki 3 yapılandırma → 3 farklı çıktı; `configs/invalid/*` hepsi reddedilir |
-| `MiniYamlTest` | 5 | ödevdeki örnek biçim, skaler tipler, listeler, yorumlar, satır numaralı hatalar |
+| `MiniYamlTest` | 7 | ödevdeki örnek biçim, skaler tipler, listeler, yorumlar, kelime içi kesme işareti, Windows yolları, satır numaralı hatalar |
 | `StageRegistryTest` | 4 | ServiceLoader keşfi, tekrar kayıt reddi, **yükleyici değişmeden yeni aşama** |
 | `FieldPredicatesTest`, `AggregateStageTest` | 4 + 2 | işleçler, tip hataları, gruplama/sıralama |
 | Önceki artımlar | 50 | Parser, filtre, projeksiyon, FileSink, Pipeline (flush dahil), CLI |
-| **Toplam** | **87** | |
+| **Toplam** | **89** | |
 
 ## Satır Kapsama (Line Coverage — JaCoCo)
 
