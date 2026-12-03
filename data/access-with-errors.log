@@ -1,0 +1,10 @@
+192.0.2.10 - - [28/Sep/2026:08:00:01 +0000] "GET / HTTP/1.1" 200 1532 "-" "Mozilla/5.0 (X11; Linux x86_64)"
+192.0.2.11 - - [28/Sep/2026:08:00:03 +0000] "GET /products?page=2 HTTP/1.1" 200 8812 "-" "curl/8.4.0"
+
+192.0.2.12 - - [28/Sep/2026:08:00:05 +0000] "POST /cart HTTP/1.1" 201 77 "-" "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
+192.0.2.13 - - [28/Sep/2026:08:00:07 +0000] "GET /about HTTP/1.1" 200
+192.0.2.14 - - [28/Sep/2026:08:00:09 +0000] "GET /login HTTP/1.1" 304 - "-" "Googlebot/2.1"
+192.0.2.15 - - [31/Abc/2026:08:00:11 +0000] "GET /contact HTTP/1.1" 200 640 "-" "curl/8.4.0"
+192.0.2.16 - - [28/Sep/2026:08:00:13 +0000] "DELETE /api/items/7 HTTP/1.1" 204 0 "-" "curl/8.4.0"
+192.0.2.17 - - [28/Sep/2026:08:00:15 +0000] "GET /static/app.js HTTP/1.1" OK 2048 "-" "Mozilla/5.0 (X11; Linux x86_64)"
+192.0.2.18 - - [28/Sep/2026:08:00:17 +0000] "GET /images/logo.png HTTP/1.1" 404 312 "-" "Mozilla/5.0 (X11; Linux x86_64)"
