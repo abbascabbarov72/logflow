@@ -1,0 +1,33 @@
+# Kaos testi (Artım 5): kasıtlı olarak bozulmuş günlük dosyası.
+# Geçerli kayıtlar ana hedefe, bozuk olanların HEPSİ tanılama bilgisiyle dead-letter hedefine gider.
+# Çalışma özeti denklemi: okunan = yazılan + elenen + atlanan + dead-letter.
+pipeline:
+  name: dirty-data
+  onError: dead_letter            # aşağıda ayrıca belirtilmeyen her bileşen için varsayılan
+
+  source:
+    type: file
+    params: { path: data/access-dirty.log, maxLineBytes: 8192 }   # 100 KiB'lık satır reddedilir
+
+  stages:
+    - type: parse                 # sözdizimi: kesik satırlar
+      params: { format: combined }
+
+    - type: validate              # anlam: negatif bayt, 1970 / 2099 zaman damgaları
+      params:
+        required: [clientIp, method, path]
+        ranges: { status: [100, 599], bytes: [0, 1073741824] }
+        timestamp: { notBefore: "2000-01-01T00:00:00Z", notAfter: "2030-01-01T00:00:00Z" }
+        ipFormat: true
+
+    - type: project
+      params: { fields: [timestamp, clientIp, method, path, status, bytes] }
+      onError: fail_fast          # projeksiyon kayıt hatası üretmez; üretirse bu bir program hatasıdır
+
+  sink:
+    type: file
+    params: { path: output/dirty-data.txt }
+
+  deadLetter:
+    type: file
+    params: { path: output/dirty-data.dead-letter.txt }

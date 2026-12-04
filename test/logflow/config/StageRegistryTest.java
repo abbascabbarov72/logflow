@@ -18,7 +18,7 @@ class StageRegistryTest {
     @Test
     void serviceLoaderVarsayilanFabrikalariBulur() {
         StageRegistry r = StageRegistry.discover();
-        assertEquals(Set.of("parse", "filter", "project", "aggregate"), r.stageTypes());
+        assertEquals(Set.of("parse", "filter", "project", "aggregate", "validate"), r.stageTypes());
         assertEquals(Set.of("file"), r.sourceTypes());
         assertEquals(Set.of("file", "console"), r.sinkTypes());
         assertTrue(r.stage("filter").isPresent());

@@ -1,0 +1,21 @@
+# Boş girdi (Artım 5): sıfır baytlık dosya çökmeden, sıfır sayaçla tamamlanmalı.
+pipeline:
+  name: empty-input
+  onError: dead_letter
+
+  source:
+    type: file
+    params: { path: data/access-empty.log }
+
+  stages:
+    - type: parse
+    - type: validate
+      params: { ranges: { status: [100, 599], bytes: [0, 1073741824] }, ipFormat: true }
+
+  sink:
+    type: file
+    params: { path: output/empty-input.txt }
+
+  deadLetter:
+    type: file
+    params: { path: output/empty-input.dead-letter.txt }

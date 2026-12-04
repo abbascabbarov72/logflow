@@ -1,0 +1,8 @@
+# HATALI: tanınmayan hata politikası ("ignore" diye bir politika yok).
+pipeline:
+  name: bad-policy
+  source: { type: file, params: { path: data/access-dirty.log } }
+  stages:
+    - type: parse
+      onError: ignore
+  sink: { type: console }

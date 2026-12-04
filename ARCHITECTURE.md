@@ -305,3 +305,131 @@ sırayla flush eder, böylece bir aşamanın flush'ta yaydığı kayıtlar sonra
   `StageRegistry`, `Main` değişmez.
 - *Hata neden veri işlenmeden yakalanıyor?* Yükleyici tüm doğrulamaları `Pipeline` nesnesini
   kurmadan önce yapar; `run()` ancak yükleme başarılı olursa çağrılır.
+
+---
+
+# Artım 5 — Hata Yönetimi, Doğrulama ve Dead-Letter Kanalı
+
+**Mimari odak:** dayanıklılık (resilience). Hata yönetimi sonradan eklenen bir yama değil,
+ayrı bir **çıkış yolu** ve bileşen başına seçilen bir **politika** olarak mimarinin parçasıdır.
+
+## Diyagram: iki bağımsız çıkış yolu
+
+```
+                    ┌───────────┐     ┌───────────┐     ┌────────────┐     ┌───────────┐     ┌──────────────┐
+ access-dirty.log ─►│  Source   │────►│   parse   │────►│  validate  │────►│  project  │────►│  Sink (ana)  │──► dirty-data.txt
+                    │ UTF-8 +   │     │ sözdizimi │     │ kurallar   │     │           │     └──────────────┘
+                    │ satır     │     └─────┬─────┘     └─────┬──────┘     └─────┬─────┘
+                    │ sınırı    │           │ StageException  │                  │
+                    └─────┬─────┘           ▼                 ▼                  ▼
+                          │        ┌─────────────────────────────────────────────────────┐
+              reddet ────►└───────►│ ErrorPolicy (bileşen başına, yapılandırmadan)        │
+              (RecordRejects)      │  fail_fast → PipelineException (dur)                 │
+                                   │  skip      → say ve at                                │
+                                   │  retry(n)  → aynı kaydı tekrar dene, sonra ...        │
+                                   │  dead_letter ─┐                                       │
+                                   └───────────────┼───────────────────────────────────────┘
+                                                   ▼
+                                   FailedRecord(rawInput, stageName, exception, timestamp)
+                                                   │
+                                                   ▼
+                                        ┌─────────────────────┐
+                                        │  Dead-letter Sink   │──► dirty-data.dead-letter.txt
+                                        └─────────────────────┘
+
+        her bileşenin sayaçları ──► RunSummary (okunan, yazılan, elenen, atlanan, dead-letter, süre) ──► konsol / metrikler
+```
+
+Ana akış ile dead-letter akışı **birbirinden bağımsızdır**: ayrı hedef nesneleri, ayrı açma/kapama
+(dead-letter ana hedeften sonra açılır, ondan önce kapanır), ayrı sayaçlar. Dead-letter hedefi de
+kayıt defterindeki sıradan bir hedef türüdür (`file`, `console`) — yeni bir altyapı gerekmedi.
+
+## Hata modeli: StageException ve PipelineException
+
+| | `StageException` (checked) | `PipelineException` (unchecked) |
+|---|---|---|
+| Anlamı | **Tek bir kayıt** işlenemedi; kurtarılabilir | **Pipeline devam edemez** |
+| Örnek | kesik satır, geçersiz zaman, negatif bayt, çözülemeyen bayt, geçici ağ hatası | fail_fast politikası tetiklendi, kaynak dosyası okunamadı, hedefe yazılamadı (disk dolu), aşamada program hatası (NPE) |
+| Kim fırlatır | aşama (`process`) veya kaynak (`RecordRejects.reject`) | yalnızca `Pipeline` (sarmalayarak) |
+| Kim karar verir | aşama değil, **pipeline**, bileşenin `ErrorPolicy`'sine bakarak | — |
+| Sonuç | atla / dead-letter / tekrar dene / (fail_fast ise) PipelineException'a dönüşür | çalışma durur; hedefler `finally` ile kapatılır; `lastRun()` kısmi özeti verir; çıkış kodu 1 |
+
+Bu ayrım neden önemli: aşama **ne olduğunu** bilir (bu satır biçime uymuyor), ama **ne yapılacağını**
+bilemez — aynı ayrıştırıcı bir raporda hatalı satırı atlamalı, bir faturalama hattında durmalıdır.
+Karar bu yüzden yapılandırmaya, yani aşamanın dışına taşındı.
+
+**Program hatası kayıt hatası değildir.** Aşama `StageException` dışında bir istisna (ör.
+`NullPointerException`) fırlatırsa politika `skip` olsa bile pipeline durur: bir hatayı atlayarak
+gizlemek, her kaydı sessizce bozan bir hatayı fark edilmez kılardı.
+
+**Varsayılan politika `fail_fast`'tır.** Veri kaybı her zaman bilinçli bir seçim olmalı; Artım 4'teki
+"sessizce atla" davranışı isteyenler `onError: skip` yazar (mevcut üç yapılandırmaya eklendi).
+
+## Sözdizimi ve anlam ayrıldı: parse ≠ validate
+
+`ParserStage` artık yalnızca "satır CLF biçimine uyuyor mu?" sorusunu yanıtlar. Durum kodu aralığı,
+negatif bayt gibi denetimler `ValidationStage`'e taşındı. Böylece kurallar **yapılandırmadan** seçilir
+(bir sistem için 2099 tarihli kayıt hatadır, bir test ortamı için değil) ve her ret, hangi kuralın
+ihlal edildiğini söyler. Bir kayıt birden fazla kuralı ihlal ederse hepsi tek mesajda listelenir.
+
+## Kirli dosyadaki her hata türü → yakalayan bileşen → politika
+
+`configs/dirty-data.yaml` ile (`onError: dead_letter` pipeline varsayılanı):
+
+| Satır | Hata türü (fixture README) | Yakalayan | Neden / kural | Politika → sonuç |
+|---:|---|---|---|---|
+| 1 | yorum satırı (`# ...`) | kaynak | `commentPrefix: "#"` — veri değil | yok sayılır, kayıt sayılmaz (kaynak özetinde "1 boş/yorum satırı") |
+| 2, 3, 6 | geçerli kayıtlar (200, 401, 304) | — | — | ana hedefe yazılır |
+| 4 | kesik kayıt — yarım zaman damgası | `parse` | CLF biçimine uymuyor | `dead_letter` |
+| 9 | kesik kayıt — bayt ve sonraki alanlar eksik | `parse` | CLF biçimine uymuyor | `dead_letter` |
+| 5 | negatif bayt sayısı (`-45`) | `validate` | `ranges: { bytes: [0, 1073741824] }` | `dead_letter` |
+| 7 | 1970 zaman damgası | `validate` | `timestamp: { notBefore: 2000-01-01 }` | `dead_letter` |
+| 8 | 2099 zaman damgası | `validate` | `timestamp: { notAfter: 2030-01-01 }` | `dead_letter` |
+| 10 | user-agent'ta UTF-8 olmayan baytlar (`0xFF 0xFE 0xFA`) | kaynak | katı UTF-8 çözümü; satır U+FFFD ile **bozulmaz**, baytlar `\xFF` olarak görünür | `dead_letter` |
+| 11 | 100 KiB'lık tek satır (102 400 bayt) | kaynak | `maxLineBytes: 8192`; yalnızca ilk 8 KiB bellekte tutulur, dead-letter'a 200 baytlık önizleme yazılır | `dead_letter` |
+| — | boş dosya (`access-empty.log`) | — | — | çökmeden biter, tüm sayaçlar 0 (`empty-input.yaml`) |
+
+Denklem: **okunan 10 = yazılan 3 + elenen 0 + atlanan 0 + dead-letter 7** (yorum satırı veri sayılmaz;
+fixture README'si bu uyarlamaya izin verir). `DirtyDataChaosTest` aynı dosyayı `skip` (7 atlanan) ve
+`fail_fast` (4. satırda durur, önceki 2 kayıt yazılmış ve dosya kapatılmış) ile de çalıştırır;
+`maxLineBytes` yükseltilince 100 KiB'lık satır geçerli bir kayıt olarak ana hedefe ulaşır.
+
+**Satır sınırı neden kaynakta?** Uzun satırı ayrıştırıcıya kadar taşımak, önce onu belleğe almak
+demektir; 1 GB'lık tek "satır" programı çökertir. Kaynak sınırı aşan baytları saklamadan sayar —
+bellek kullanımı satır uzunluğundan bağımsızdır.
+
+## RETRY(n)
+Aynı kaydı aynı aşamada n kez daha dener; hâlâ olmazsa `retry(n, sonra)` ile verilen politika
+(varsayılan `fail_fast`) uygulanır. Geçici hatalar (6. haftanın ağ/G/Ç aşamaları) içindir; bugünkü
+aşamaların hataları deterministik olduğundan yapılandırmalarda kullanılmaz, testlerde "iki kez
+başarısız olup üçüncüde başaran" bir aşamayla doğrulanır. İki güvenlik kuralı:
+- Çıktı yaydıktan **sonra** hata veren kayıt tekrar denenmez (aşağı akışta çift kayıt oluşurdu).
+- Kaynakta `retry` yapılandırma hatasıdır: aynı baytları yeniden okumak sonucu değiştirmez.
+
+## RunSummary: muhasebe ve metriklerin temeli
+Sayaçlar **birbirinden bağımsız yerlerde** tutulur: kaynakta, her aşamanın girişinde/çıkışında ve
+hedeflerde. Her girdi tam olarak bir sonuca varır — geçti, elendi (filtre/toplama), atlandı,
+dead-letter'a gitti, durdurdu — bu yüzden şu denklem bir kaydın sessizce kaybolmadığının kanıtıdır:
+
+```
+okunan + üretilen = yazılan + elenen + atlanan + dead-letter (+ durduran)
+```
+(`üretilen`: bir girdiden birden fazla çıktı ya da toplamanın flush'ta yaydığı gruplar.)
+`reconciles()` ayrıca her bileşenin kendi içinde dengeli olduğunu, ardışık bileşenlerde çıktının
+sonraki girişe, dead-letter sayısının dead-letter hedefine yazılana eşit olduğunu denetler.
+Fail-fast ile yarıda kalan çalışmada da özet (`lastRun()`) vardır ve `Main` onu yazdırır.
+
+`RunSummary.metrics()` aynı verileri sabit anahtarlı düz bir eşleme olarak verir
+(`records_read`, `records_dead_lettered`, `component.validate.dead_lettered`, `wall_clock_ms` ...).
+8–9. haftalarda bu eşleme bir metrik dışa aktarıcıya (ör. Prometheus sayaçları) doğrudan bağlanabilir;
+pipeline kodunun değişmesi gerekmez.
+
+## Demo soruları
+- *Bozuk bir satır pipeline'ı durdurur mu?* Bileşenin politikasına bağlı: `fail_fast` durdurur,
+  `skip` atar ve sayar, `dead_letter` tanılamayla ayırır. Karar yapılandırmada, aşamada değil.
+- *Dead-letter'daki bir kaydı nasıl yeniden işlerim?* `raw` alanı kaynaktaki ham satırdır;
+  nedeni (`reason`) düzeltip aynı yapılandırmayla yeniden çalıştırılabilir.
+- *Bir kaydın kaybolmadığını nasıl bilirim?* Özetteki denklem; `[TUTARSIZ]` görürseniz bir bileşen
+  kaydı ne iletmiş ne de raporlamış demektir (`PipelineErrorHandlingTest.tutarsizSayaclarYakalanir`).
+- *Yeni politika eklemek ne gerektirir?* `ErrorPolicy`'ye bir tür ve `Pipeline`'daki karar
+  noktasına bir dal — aşamalar ve yükleyicinin geri kalanı değişmez.

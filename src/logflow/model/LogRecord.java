@@ -1,5 +1,7 @@
 package logflow.model;
 
+import logflow.core.HasRawInput;
+
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
@@ -21,7 +23,7 @@ public record LogRecord(
         long bytes,
         String userAgent,
         Map<String, String> attributes,
-        String raw) {
+        String raw) implements HasRawInput {
 
     public LogRecord {
         Objects.requireNonNull(timestamp, "timestamp");

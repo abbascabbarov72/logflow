@@ -68,6 +68,59 @@ public final class Params {
         return require(name);
     }
 
+    /** Parametre verilmiş mi (değeri null değil)? Parametreyi "kullanılmış" saymaz. */
+    public boolean has(String name) {
+        return values.get(name) != null;
+    }
+
+    public long optionalLong(String name, long fallback) {
+        return has(name) ? requireLong(name) : mark(name, fallback);
+    }
+
+    public boolean optionalBoolean(String name, boolean fallback) {
+        if (!has(name)) {
+            return mark(name, fallback);
+        }
+        Object v = require(name);
+        if (!(v instanceof Boolean b)) {
+            throw typeError(name, "true ya da false", v);
+        }
+        return b;
+    }
+
+    /** Boş olabilen metin (ör. yorum öneki "" ile kapatılabilir). */
+    public String optionalStringAllowEmpty(String name, String fallback) {
+        if (!values.containsKey(name)) {
+            return mark(name, fallback);
+        }
+        Object v = values.get(name);
+        used.add(name);
+        if (v == null) {
+            return "";
+        }
+        if (!(v instanceof String s)) {
+            throw typeError(name, "bir metin", v);
+        }
+        return s;
+    }
+
+    public List<String> optionalStringList(String name) {
+        return has(name) ? requireStringList(name) : mark(name, List.of());
+    }
+
+    /** İç içe eşleme parametresi (ör. ranges: { status: [100, 599] }); yoksa boş eşleme. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> optionalMap(String name) {
+        if (!has(name)) {
+            return mark(name, Map.of());
+        }
+        Object v = require(name);
+        if (!(v instanceof Map)) {
+            throw typeError(name, "bir eşleme ({ anahtar: değer })", v);
+        }
+        return (Map<String, Object>) v;
+    }
+
     /** Okunmamış (tanımsız) parametre varsa yapılandırma hatası. */
     public void rejectUnknown() {
         for (String k : values.keySet()) {

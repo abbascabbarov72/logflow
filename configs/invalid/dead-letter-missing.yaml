@@ -1,0 +1,8 @@
+# HATALI: dead_letter politikası seçilmiş ama dead-letter hedefi (deadLetter:) tanımlanmamış.
+pipeline:
+  name: dead-letter-missing
+  source: { type: file, params: { path: data/access-dirty.log } }
+  stages:
+    - type: parse
+      onError: dead_letter
+  sink: { type: console }

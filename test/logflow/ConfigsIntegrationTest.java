@@ -75,7 +75,7 @@ class ConfigsIntegrationTest {
     void depodakiHataliOrneklerinHepsiYuklemedeReddedilir() throws IOException {
         try (var files = Files.list(Path.of("configs", "invalid"))) {
             List<Path> list = files.filter(f -> f.toString().endsWith(".yaml")).sorted().toList();
-            assertEquals(5, list.size());
+            assertEquals(7, list.size());
             for (Path f : list) {
                 assertThrows(ConfigException.class, () -> PipelineLoader.withDiscoveredFactories().load(f), f.toString());
             }

@@ -6,6 +6,7 @@ import logflow.config.ConfigException;
 import logflow.config.LoadedPipeline;
 import logflow.config.PipelineLoader;
 import logflow.core.PipelineException;
+import logflow.core.RunSummary;
 
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -49,17 +50,27 @@ public final class Main {
         }
 
         // 2) Çalıştır — buradaki hatalar ÇALIŞMA ZAMANI hatasıdır
+        int exit = 0;
         try {
             loaded.pipeline().run();
         } catch (UncheckedIOException | PipelineException e) {
             System.err.println("Çalışma zamanı hatası: " + e.getMessage());
-            System.exit(1);
+            exit = 1;
         }
 
-        // 3) Özet
+        // 3) Özet — hata olsa bile: o ana kadar ne işlendiği bilinmeli
         System.out.println("--- " + loaded.name() + " ---");
         for (String line : loaded.summaries()) {
             System.out.println("    " + line);
+        }
+        RunSummary run = loaded.pipeline().lastRun();
+        if (run != null) {
+            for (String line : run.lines()) {
+                System.out.println("    " + line);
+            }
+        }
+        if (exit != 0) {
+            System.exit(exit);
         }
     }
 }

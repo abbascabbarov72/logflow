@@ -1,5 +1,46 @@
 # Değişiklik Günlüğü
 
+## v5 — Artım 5: Hata Yönetimi, Doğrulama ve Dead-Letter Kanalı
+
+**Eklenen dosyalar**
+- `src/logflow/core/` — `ErrorPolicy` (fail_fast, skip, dead_letter, retry(n[, sonra])), `FailedRecord`,
+  `RunSummary`, `ComponentStats`, `RecordRejects`, `HasRawInput`
+- `src/logflow/stage/ValidationStage.java` (required, range, timestamp, ip kuralları), `stage/IpAddresses.java`
+- `src/logflow/plugins/ValidateStageFactory.java` — `- type: validate` (META-INF/services'e kayıtlı)
+- `configs/dirty-data.yaml` (kaos testi), `configs/empty-input.yaml`,
+  `configs/invalid/dead-letter-missing.yaml`, `configs/invalid/bad-policy.yaml`
+- `data/access-dirty.log`, `data/access-empty.log` — hocanın verdiği fixture, değiştirilmeden
+- Testler: `DirtyDataChaosTest` (5), `PipelineErrorHandlingTest` (14), `FileLineSourceTest` (12),
+  `ValidationStageTest` (6), `IpAddressesTest` (2), `ErrorPolicyTest` (4), `FailedRecordTest` (2),
+  `CliPipelineTest` (2); `PipelineLoaderTest` 17 → 26 — toplam 147 test, satır kapsaması %91
+
+**Değiştirilen dosyalar**
+- `core/Pipeline.java` — bileşen başına politika uygular; dead-letter hedefini açar/kapatır ve
+  `FailedRecord` yazar; sayaçları tutar; `run()` artık `RunSummary` döndürür, `lastRun()` hata
+  durumunda da kısmi özeti verir; `Pipeline.Step(ad, aşama, politika)`; hedef yazma hatası, kaynak okuma
+  hatası ve aşamadaki program hatası `PipelineException`'a sarılır
+- `core/PipelineBuilder.java` — `via(ad, aşama, politika)`, `onSourceError(...)`, `deadLetterTo(...)`
+- `core/Source.java` — `produce(out, rejects)` varsayılan metodu (eski kaynaklar değişmeden derlenir)
+- `core/StageException.java`, `core/PipelineException.java` — kayıt vs. pipeline ayrımı belgelendi
+- `io/FileLineSource.java` — katı UTF-8 (geçersiz bayt içeren satır reddedilir, bozulmaz),
+  `maxLineBytes` (sınırlı bellek), UTF-8 BOM, CRLF, boş/yorum satırları; `Summarizable`
+- `stage/ParserStage.java` — **davranış değişikliği:** bozuk satırı sessizce atlamak yerine nedeni
+  söyleyen `StageException` fırlatır; durum kodu aralığı ve negatif bayt denetimi `ValidationStage`'e
+  taşındı (sözdizimi ≠ anlam). `skippedCount()` ve özet satırı kaldırıldı (sayım artık `RunSummary`'de)
+- `model/LogRecord.java` — `HasRawInput` (dead-letter'a kaydın ham satırı yazılır)
+- `config/PipelineLoader.java` — `onError` (pipeline, kaynak, aşama düzeyinde), aşama `name`,
+  `deadLetter` hedefi; dead_letter politikası hedefsizse, politika metni geçersizse, kaynakta retry
+  varsa yükleme hatası
+- `config/Params.java` — `optionalLong`, `optionalBoolean`, `optionalMap`, `optionalStringList`
+- `plugins/FileSourceFactory.java` — `maxLineBytes`, `commentPrefix` parametreleri
+- `cli/CliPipeline.java` — kaynak/parse/doğrulama hataları atlanır ve sayılır; varsayılan doğrulama
+  (durum 100..599, bayt ≥ 0, IP biçimi); aşamalar adlandırıldı
+- `Main.java` — her çalışmadan sonra (hata olsa bile) `RunSummary` yazdırılır
+- `configs/{error-report,api-traffic,bandwidth-by-client}.yaml` — `parse` aşamasına `onError: skip`
+  (varsayılan artık fail_fast olduğundan Artım 4 davranışı açıkça korunur)
+- Testler: `ParserStageTest` (yeni davranış), `PipelineIntegrationTest`, `PipelineLoaderTest`,
+  `StageRegistryTest`, `ConfigsIntegrationTest` (7 hatalı örnek)
+
 ## v4 — Artım 4: Yapılandırma Odaklı Birleştirme ve Aşama Kaydı
 
 **Eklenen dosyalar**

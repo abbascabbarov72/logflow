@@ -8,6 +8,7 @@ pipeline:
 
   stages:
     - type: parse
+      onError: skip               # bozuk satırlar atlanır ve sayılır (çalışma özetinde görünür)
       params: { format: clf }
 
     - type: filter

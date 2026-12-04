@@ -1,5 +1,7 @@
 package logflow.config;
 
+import logflow.core.PipelineException;
+import logflow.core.RunSummary;
 import logflow.io.FileSink;
 import logflow.stage.ParserStage;
 import logflow.stage.PredicateFilterStage;
@@ -55,6 +57,7 @@ class PipelineLoaderTest {
         LoadedPipeline p = loader.load(yaml("""
                     - type: parse
                       params: { format: clf }
+                      onError: skip
                     - type: filter
                       params: { field: status, op: ">=", value: 400 }
                     - type: project
@@ -63,21 +66,138 @@ class PipelineLoaderTest {
 
         assertEquals("test", p.name());
         assertEquals(3, p.pipeline().stageCount());
+        assertEquals(List.of("parse", "filter", "project"), p.pipeline().stageNames());
         assertInstanceOf(ParserStage.class, p.components().get(1));
         assertInstanceOf(PredicateFilterStage.class, p.components().get(2));
         assertInstanceOf(ProjectionStage.class, p.components().get(3));
         assertInstanceOf(FileSink.class, p.components().get(4));
 
-        p.pipeline().run();
+        RunSummary s = p.pipeline().run();
         assertEquals(List.of(
                 "timestamp=2026-09-28T07:00:02Z status=404 path=/api/items/7",
                 "timestamp=2026-09-28T07:00:04Z status=401 path=/login",
                 "timestamp=2026-09-28T07:00:05Z status=500 path=/api/orders"),
                 Files.readAllLines(Path.of(out())));
-        assertEquals(List.of("ayrıştırıcı: 1 hatalı satır atlandı",
+        assertEquals(List.of(
+                "kaynak " + FIXTURE.replace('/', java.io.File.separatorChar)
+                        + ": 7 satır okundu (0 boş/yorum satırı yok sayıldı, 0 satır reddedildi)",
                 "filtre status >= 400: 6 kayıt değerlendirildi, 3 geçti",
                 "3 kayıt " + out().replace('/', java.io.File.separatorChar) + " dosyasına yazıldı"),
                 p.summaries());
+        assertEquals(1, s.component("parse").skipped());
+        assertEquals("skip", s.component("parse").policy());
+        assertEquals("fail_fast", s.component("filter").policy());
+        assertTrue(s.reconciles());
+    }
+
+    @Test
+    void varsayilanPolitikaFailFastBozukSatirdaDurur() {
+        LoadedPipeline p = loader.load(yaml("    - type: parse\n"), "test.yaml");
+        PipelineException e = assertThrows(PipelineException.class, () -> p.pipeline().run());
+        assertTrue(e.getMessage().contains("'parse' bir kaydı işleyemedi ve politika fail_fast"), e.getMessage());
+        assertFalse(p.pipeline().lastRun().completed());
+        assertEquals(1, p.pipeline().lastRun().component("parse").failed());
+    }
+
+    // ---- Artım 5: hata politikaları ve dead-letter yapılandırması ---------------------
+
+    @Test
+    void pipelineDuzeyiVarsayilanVeAsamaDuzeyiGecersizKilma() throws IOException {
+        String dl = dir.resolve("dl.txt").toString().replace('\\', '/');
+        LoadedPipeline p = loader.load("pipeline:\n"
+                + "  onError: dead_letter\n"
+                + "  source: { type: file, params: { path: " + FIXTURE + " } }\n"
+                + "  stages:\n"
+                + "    - type: parse\n"
+                + "    - type: filter\n"
+                + "      name: hatalar\n"
+                + "      params: { field: status, op: '>=', value: 400 }\n"
+                + "      onError: 'retry(2, skip)'\n"
+                + "  sink: { type: file, params: { path: '" + out() + "' } }\n"
+                + "  deadLetter: { type: file, params: { path: '" + dl + "' } }\n", "test.yaml");
+        RunSummary s = p.pipeline().run();
+        assertEquals("dead_letter", s.source().policy());
+        assertEquals("dead_letter", s.component("parse").policy());
+        assertEquals("retry(2, skip)", s.component("hatalar").policy());
+        assertEquals(1, s.deadLettered());
+        List<String> dead = Files.readAllLines(Path.of(dl));
+        assertEquals(1, dead.size());
+        assertTrue(dead.get(0).contains("stage=parse"), dead.get(0));
+        assertTrue(dead.get(0).endsWith("raw=\"bu satir bozuk\""), dead.get(0));
+        assertTrue(s.reconciles());
+    }
+
+    @Test
+    void deadLetterPolitikasiHedefsizKullanilamaz() {
+        String m = hata(yaml("    - type: parse\n      onError: dead_letter\n"));
+        assertTrue(m.contains("stages[0] (parse): dead_letter politikası kullanılıyor ama 'deadLetter' hedefi tanımlı değil"), m);
+        String m2 = hata(yaml("    - type: parse\n").replace("  stages:", "  onError: 'retry(3, dead_letter)'\n  stages:"));
+        assertTrue(m2.contains("source, stages[0] (parse): dead_letter"), m2);
+    }
+
+    @Test
+    void gecersizPolitikaMetni() {
+        String m = hata(yaml("    - type: parse\n      onError: atla\n"));
+        assertTrue(m.contains("stages[0] (parse).onError: geçersiz hata politikası 'atla' (geçerli: fail_fast, skip, dead_letter"), m);
+        assertTrue(hata(yaml("    - type: parse\n      onError: 'retry(0)'\n")).contains("retry sayısı 1..10"));
+        assertTrue(hata(yaml("    - type: parse\n      onError: 'retry(99)'\n")).contains("retry sayısı 1..10"));
+        assertTrue(hata(yaml("    - type: parse\n      onError: 'retry(2, retry(1))'\n")).contains("geçersiz hata politikası"));
+        assertTrue(hata(yaml("    - type: parse\n      onError: 5\n")).contains("hata politikası metin olmalı"));
+    }
+
+    @Test
+    void kaynakIcinRetryKullanilamaz() {
+        String m = hata(yaml("    - type: parse\n").replace("params: { path: " + FIXTURE + " } }",
+                "params: { path: " + FIXTURE + " }, onError: 'retry(2)' }"));
+        assertTrue(m.contains("source.onError: kaynak için retry kullanılamaz"), m);
+    }
+
+    @Test
+    void hedefIcinOnErrorTanimsizAnahtardir() {
+        String m = hata(yaml("    - type: parse\n").replace("cikti.txt' } }", "cikti.txt' }, onError: skip }"));
+        assertTrue(m.contains("sink: bilinmeyen anahtar 'onError'"), m);
+    }
+
+    @Test
+    void deadLetterHedefiDogrulanir() {
+        String y = yaml("    - type: parse\n");
+        assertTrue(hata(y + "  deadLetter: { type: kafka }\n").contains("deadLetter: bilinmeyen hedef türü 'kafka'"));
+        assertTrue(hata(y + "  deadLetter: { type: file }\n").contains("deadLetter (file): zorunlu parametre 'path' eksik"));
+    }
+
+    @Test
+    void kaynakParametreleri() {
+        String base = "params: { path: " + FIXTURE + " }";
+        assertTrue(hata(yaml("    - type: parse\n").replace(base, "params: { path: " + FIXTURE + ", maxLineBytes: 0 }"))
+                .contains("'maxLineBytes' 1..16777216 aralığında olmalı, 0 verildi"));
+        assertTrue(hata(yaml("    - type: parse\n").replace(base, "params: { path: " + FIXTURE + ", maxLineBytes: '8k' }"))
+                .contains("'maxLineBytes' parametresi bir tamsayı olmalı"));
+        loader.load(yaml("    - type: parse\n").replace(base, "params: { path: " + FIXTURE + ", maxLineBytes: 100, commentPrefix: '' }"), "t");
+    }
+
+    @Test
+    void dogrulamaKurallariYuklemedeDenetlenir() {
+        String pre = "    - type: parse\n    - type: validate\n      params: ";
+        assertTrue(hata(yaml("    - type: parse\n    - type: validate\n"))
+                .contains("en az bir doğrulama kuralı gerekli"));
+        assertTrue(hata(yaml(pre + "{ ranges: { status: [100] } }\n"))
+                .contains("ranges.status [en az, en çok] biçiminde iki tamsayı olmalı"));
+        assertTrue(hata(yaml(pre + "{ ranges: { path: [1, 2] } }\n"))
+                .contains("'range' yalnızca sayısal alanlar için: path"));
+        assertTrue(hata(yaml(pre + "{ ranges: { status: [600, 100] } }\n"))
+                .contains("status aralığı geçersiz"));
+        assertTrue(hata(yaml(pre + "{ required: [bytes] }\n"))
+                .contains("'required' yalnızca metin alanları için: bytes"));
+        assertTrue(hata(yaml(pre + "{ timestamp: { notBefore: dün } }\n"))
+                .contains("timestamp.notBefore ISO-8601 zaman olmalı"));
+        assertTrue(hata(yaml(pre + "{ timestamp: { after: \"2000-01-01T00:00:00Z\" } }\n"))
+                .contains("timestamp: bilinmeyen anahtar 'after'"));
+        assertTrue(hata(yaml(pre + "{ timestamp: { notBefore: \"2030-01-01T00:00:00Z\", notAfter: \"2000-01-01T00:00:00Z\" } }\n"))
+                .contains("timestamp aralığı geçersiz"));
+        assertTrue(hata(yaml(pre + "{ ipFormat: evet }\n"))
+                .contains("'ipFormat' parametresi true ya da false olmalı"));
+        assertTrue(hata(yaml(pre + "{ ipFormat: true, strict: true }\n"))
+                .contains("bilinmeyen parametre 'strict'"));
     }
 
     @Test
@@ -92,7 +212,7 @@ class PipelineLoaderTest {
     void bilinmeyenAsamaTuru() {
         String m = hata(yaml("    - type: parse\n    - type: filtre\n"));
         assertTrue(m.contains("stages[1]: bilinmeyen aşama türü 'filtre'"), m);
-        assertTrue(m.contains("kayıtlı türler: aggregate, filter, parse, project"), m);
+        assertTrue(m.contains("kayıtlı türler: aggregate, filter, parse, project, validate"), m);
     }
 
     @Test

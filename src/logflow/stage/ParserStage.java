@@ -2,7 +2,7 @@ package logflow.stage;
 
 import logflow.core.Emitter;
 import logflow.core.Stage;
-import logflow.core.Summarizable;
+import logflow.core.StageException;
 import logflow.model.LogRecord;
 
 import java.time.Instant;
@@ -19,10 +19,12 @@ import java.util.regex.Pattern;
  *
  * <pre>host ident user [dd/MMM/yyyy:HH:mm:ss Z] "METHOD path PROTOCOL" status bytes ["referer" "user-agent"]</pre>
  *
- * Hatalı satırlar bu hafta yalnızca ATLANIR ve SAYILIR. Doğru ele alınmaları
- * (hata kuyruğu, raporlama) 5. haftada eklenecek — mimari katman katman büyür.
+ * <p>Artım 5'ten itibaren ayrıştırıcı yalnızca SÖZDİZİMİNE bakar: satır biçime uymuyorsa
+ * nedeni söyleyen bir {@link StageException} fırlatır; ne olacağına (atla / dead-letter / dur)
+ * aşamanın hata politikası karar verir. Anlam denetimleri (durum kodu aralığı, negatif bayt,
+ * makul zaman aralığı, IP biçimi) {@link ValidationStage}'in işidir.
  */
-public final class ParserStage implements Stage<String, LogRecord>, Summarizable {
+public final class ParserStage implements Stage<String, LogRecord> {
 
     private static final Pattern CLF = Pattern.compile(
             "^(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+\\[([^\\]]+)]\\s+"
@@ -33,50 +35,31 @@ public final class ParserStage implements Stage<String, LogRecord>, Summarizable
     private static final DateTimeFormatter TIME =
             DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss Z", Locale.ENGLISH);
 
-    private long skipped;
-
     @Override
-    public void process(String line, Emitter<LogRecord> out) {
-        LogRecord record = parse(line);
-        if (record == null) {
-            skipped++;
-        } else {
-            out.emit(record);
-        }
+    public void process(String line, Emitter<LogRecord> out) throws StageException {
+        out.emit(parse(line));
     }
 
-    @Override
-    public String summary() {
-        return "ayrıştırıcı: " + skipped + " hatalı satır atlandı";
-    }
-
-    /** Ayrıştırılamayan (atlanan) satır sayısı. */
-    public long skippedCount() {
-        return skipped;
-    }
-
-    private static LogRecord parse(String line) {
+    /** @throws StageException satır CLF sözdizimine uymuyorsa (mesaj nedeni söyler) */
+    static LogRecord parse(String line) throws StageException {
         if (line == null || line.isBlank()) {
-            return null;
+            throw new StageException("boş satır");
         }
         Matcher m = CLF.matcher(line.strip());
         if (!m.matches()) {
-            return null;
+            throw new StageException("CLF biçimine uymuyor (eksik alan ya da kesik satır)");
         }
         Instant timestamp;
         try {
             timestamp = OffsetDateTime.parse(m.group(4), TIME).toInstant();
         } catch (DateTimeParseException e) {
-            return null;
+            throw new StageException("geçersiz zaman damgası '" + m.group(4) + "'");
         }
         int status;
         try {
             status = Integer.parseInt(m.group(8));
         } catch (NumberFormatException e) {
-            return null;
-        }
-        if (status < 100 || status > 599) {
-            return null;
+            throw new StageException("durum kodu tamsayı değil: '" + m.group(8) + "'");
         }
         long bytes;
         String size = m.group(9);
@@ -86,10 +69,7 @@ public final class ParserStage implements Stage<String, LogRecord>, Summarizable
             try {
                 bytes = Long.parseLong(size);
             } catch (NumberFormatException e) {
-                return null;
-            }
-            if (bytes < 0) {
-                return null;
+                throw new StageException("bayt sayısı tamsayı değil: '" + size + "'");
             }
         }
         String userAgent = m.group(11) == null ? "-" : m.group(11);

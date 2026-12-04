@@ -3,3 +3,4 @@ logflow.plugins.ParseStageFactory
 logflow.plugins.FilterStageFactory
 logflow.plugins.ProjectStageFactory
 logflow.plugins.AggregateStageFactory
+logflow.plugins.ValidateStageFactory

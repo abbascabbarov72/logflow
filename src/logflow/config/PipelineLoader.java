@@ -1,5 +1,7 @@
 package logflow.config;
 
+import logflow.core.ErrorPolicy;
+import logflow.core.FailedRecord;
 import logflow.core.Pipeline;
 import logflow.core.Sink;
 import logflow.core.Source;
@@ -24,17 +26,22 @@ import java.util.Set;
  * <pre>
  * pipeline:
  *   name: error-report
- *   source: { type: file, params: { path: data/access-small.log } }
+ *   onError: fail_fast                       # isteğe bağlı varsayılan politika (Artım 5)
+ *   source: { type: file, params: { path: data/access-small.log }, onError: skip }
  *   stages:
  *     - type: parse
  *       params: { format: clf }
+ *       onError: dead_letter                 # isteğe bağlı; ayrıca isteğe bağlı 'name'
  *   sink: { type: console }
+ *   deadLetter: { type: file, params: { path: output/dead-letter.txt } }
  * </pre>
  */
 public final class PipelineLoader {
 
-    private static final Set<String> PIPELINE_KEYS = Set.of("name", "source", "stages", "sink");
+    private static final Set<String> PIPELINE_KEYS = Set.of("name", "onError", "source", "stages", "sink", "deadLetter");
     private static final Set<String> COMPONENT_KEYS = Set.of("type", "params");
+    private static final Set<String> SOURCE_KEYS = Set.of("type", "params", "onError");
+    private static final Set<String> STAGE_KEYS = Set.of("type", "name", "params", "onError");
 
     private final StageRegistry registry;
 
@@ -77,9 +84,22 @@ public final class PipelineLoader {
 
         String name = p.get("name") == null ? "pipeline" : asString(p.get("name"), "pipeline.name");
         List<Object> components = new ArrayList<>();
+        ErrorPolicy defaultPolicy = p.containsKey("onError")
+                ? policy(p.get("onError"), "pipeline.onError") : Pipeline.DEFAULT_POLICY;
+        List<String> needDeadLetter = new ArrayList<>();
 
         // Kaynak
-        Map<String, Object> srcSpec = component(p, "source");
+        Map<String, Object> srcSpec = component(p, "source", SOURCE_KEYS);
+        // Kaynakta tekrar deneme anlamsız: pipeline varsayılanı retry(n, sonra) ise kaynak "sonra"yı kullanır
+        ErrorPolicy srcPolicy = srcSpec.containsKey("onError")
+                ? policy(srcSpec.get("onError"), "source.onError") : defaultPolicy.whenExhausted();
+        if (srcPolicy.kind() == ErrorPolicy.Kind.RETRY) {
+            throw new ConfigException("source.onError: kaynak için retry kullanılamaz (aynı baytları yeniden okumak "
+                    + "sonucu değiştirmez); skip, dead_letter ya da fail_fast seçin");
+        }
+        if (srcPolicy.needsDeadLetter()) {
+            needDeadLetter.add("source");
+        }
         String srcType = asString(srcSpec.get("type"), "source.type");
         SourceFactory srcFactory = registry.source(srcType).orElseThrow(() -> new ConfigException(
                 "source: bilinmeyen kaynak türü '" + srcType + "' (kayıtlı türler: "
@@ -102,11 +122,11 @@ public final class PipelineLoader {
             throw new ConfigException("pipeline: işlem hattı boş — 'stages' en az bir aşama içermeli "
                     + "(kayıtlı türler: " + String.join(", ", registry.stageTypes()) + ")");
         }
-        List<Stage<?, ?>> stages = new ArrayList<>();
+        List<Pipeline.Step> steps = new ArrayList<>();
         for (int i = 0; i < stageSpecs.size(); i++) {
             String at = "stages[" + i + "]";
             Map<String, Object> spec = asMap(stageSpecs.get(i), at);
-            checkKeys(spec, COMPONENT_KEYS, at);
+            checkKeys(spec, STAGE_KEYS, at);
             String type = asString(spec.get("type"), at + ".type");
             StageFactory f = registry.stage(type).orElseThrow(() -> new ConfigException(
                     at + ": bilinmeyen aşama türü '" + type + "' (kayıtlı türler: "
@@ -120,13 +140,19 @@ public final class PipelineLoader {
             Params params = params(spec, where);
             Stage<?, ?> stage = f.create(params);
             params.rejectUnknown();
-            stages.add(stage);
+            String stageName = spec.containsKey("name") ? asString(spec.get("name"), at + ".name") : type;
+            ErrorPolicy stagePolicy = spec.containsKey("onError")
+                    ? policy(spec.get("onError"), where + ".onError") : defaultPolicy;
+            if (stagePolicy.needsDeadLetter()) {
+                needDeadLetter.add(at + " (" + stageName + ")");
+            }
+            steps.add(new Pipeline.Step(stageName, stage, stagePolicy));
             components.add(stage);
             current = f.outputType();
         }
 
         // Hedef
-        Map<String, Object> sinkSpec = component(p, "sink");
+        Map<String, Object> sinkSpec = component(p, "sink", COMPONENT_KEYS);
         String sinkType = asString(sinkSpec.get("type"), "sink.type");
         SinkFactory sinkFactory = registry.sink(sinkType).orElseThrow(() -> new ConfigException(
                 "sink: bilinmeyen hedef türü '" + sinkType + "' (kayıtlı türler: "
@@ -140,7 +166,46 @@ public final class PipelineLoader {
         sinkParams.rejectUnknown();
         components.add(sink);
 
-        return new LoadedPipeline(name, Pipeline.assemble(source, stages, sink), components);
+        // Dead-letter hedefi (ikinci, bağımsız çıkış yolu)
+        Sink<?> deadLetter = null;
+        if (p.get("deadLetter") != null) {
+            Map<String, Object> dlSpec = component(p, "deadLetter", COMPONENT_KEYS);
+            String dlType = asString(dlSpec.get("type"), "deadLetter.type");
+            SinkFactory dlFactory = registry.sink(dlType).orElseThrow(() -> new ConfigException(
+                    "deadLetter: bilinmeyen hedef türü '" + dlType + "' (kayıtlı türler: "
+                            + String.join(", ", registry.sinkTypes()) + ")"));
+            if (!dlFactory.inputType().isAssignableFrom(FailedRecord.class)) {
+                throw new ConfigException("deadLetter (" + dlType + "): bu hedef " + dlFactory.inputType().getSimpleName()
+                        + " kabul ediyor, FailedRecord kabul etmiyor");
+            }
+            Params dlParams = params(dlSpec, "deadLetter (" + dlType + ")");
+            deadLetter = dlFactory.create(dlParams);
+            dlParams.rejectUnknown();
+            components.add(deadLetter);
+        } else if (!needDeadLetter.isEmpty()) {
+            throw new ConfigException(String.join(", ", needDeadLetter) + ": dead_letter politikası kullanılıyor ama "
+                    + "'deadLetter' hedefi tanımlı değil (ör. deadLetter: { type: file, params: { path: output/dead-letter.txt } })");
+        }
+
+        Pipeline pipeline;
+        try {
+            pipeline = Pipeline.assemble(source, srcPolicy, steps, sink, deadLetter);
+        } catch (IllegalArgumentException e) {
+            throw new ConfigException(e.getMessage());
+        }
+        return new LoadedPipeline(name, pipeline, components);
+    }
+
+    private static ErrorPolicy policy(Object v, String where) {
+        if (!(v instanceof String s)) {
+            throw new ConfigException(where + ": hata politikası metin olmalı (fail_fast, skip, dead_letter, retry(n)), "
+                    + Params.describe(v) + " verildi");
+        }
+        try {
+            return ErrorPolicy.parse(s);
+        } catch (IllegalArgumentException e) {
+            throw new ConfigException(where + ": " + e.getMessage());
+        }
     }
 
     private String hint(Class<?> have, Class<?> need) {
@@ -148,12 +213,12 @@ public final class PipelineLoader {
         return bridges.isEmpty() ? "" : " — öncesine şu aşamalardan biri gerekli: " + String.join(", ", bridges);
     }
 
-    private static Map<String, Object> component(Map<String, Object> p, String key) {
+    private static Map<String, Object> component(Map<String, Object> p, String key, Set<String> allowed) {
         if (!p.containsKey(key) || p.get(key) == null) {
             throw new ConfigException("pipeline: '" + key + "' tanımı eksik (ör. " + key + ": { type: file, params: { path: ... } })");
         }
         Map<String, Object> spec = asMap(p.get(key), key);
-        checkKeys(spec, COMPONENT_KEYS, key);
+        checkKeys(spec, allowed, key);
         return spec;
     }
 
