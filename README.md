@@ -246,5 +246,12 @@ Renkler: yeşil = o ödevde yeni, sarı = değişti, mavi-gri = önceki ödevden
 | Decorator | `Pipeline.Run` içindeki sayan `Emitter` sarmalayıcıları (v5) |
 | Dead Letter Channel, Retry | `FailedRecord`, `ErrorPolicy` (v5) |
 
+## Adaptör Tasarım Kalıbı (Ödev 8)
+LogFlow'dan bağımsız, küçük bir Java programı: [`odev8-adaptor/`](odev8-adaptor/).
+Eski bir denetim servisi (`LegacyAuditService`, değiştirilmez) `AuditServiceAdapter` (nesne adaptörü) ile `LogSource`
+arayüzüne uydurulur ve uygulamanın kendi günlüğüyle tek bir zaman sıralı raporda birleştirilir.
+Sınıf diyagramı ve açıklaması: [`odev8-adaptor/Odev8_Adaptor_Kalibi_Sinif_Diyagrami.pdf`](odev8-adaptor/Odev8_Adaptor_Kalibi_Sinif_Diyagrami.pdf).
+Kendi `pom.xml`'i ve 18 testi vardır; derleme ve çalıştırma için [`odev8-adaptor/README.md`](odev8-adaptor/README.md).
+
 ## Teslim
 Etiket: `v5` — değişiklikler: `CHANGELOG.md`; hata modeli, politika tablosu ve diyagram: `ARCHITECTURE.md`.

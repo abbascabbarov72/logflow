@@ -1,0 +1,7 @@
+#!/bin/sh
+# Arguman verilmezse ornek gunluk (data/app.log) kullanilir.
+dir="$(dirname "$0")"
+if [ $# -eq 0 ]; then
+    exec java -cp "$dir/out" adaptor.Main "$dir/data/app.log"
+fi
+exec java -cp "$dir/out" adaptor.Main "$@"

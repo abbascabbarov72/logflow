@@ -1,0 +1,6 @@
+# Uygulamanın kendi günlüğü — biçim: <ISO-8601 zaman> <SEVİYE> <mesaj>
+2026-12-04T09:00:00Z INFO Uygulama başlatıldı
+2026-12-04T09:01:30Z DEBUG Oturum isteği alındı
+2026-12-04T09:10:00Z WARN Disk doluluk oranı %85
+2026-12-04T09:20:05Z ERROR Yedekleme hedefine bağlanılamadı
+2026-12-04T09:30:00Z INFO Zamanlanmış görevler tamamlandı

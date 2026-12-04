@@ -7,3 +7,4 @@ data/access-dirty.log binary
 data/access-empty.log binary
 *.pdf binary
 *.png binary
+odev8-adaptor/adaptor  text eol=lf

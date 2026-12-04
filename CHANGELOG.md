@@ -1,5 +1,10 @@
 # Değişiklik Günlüğü
 
+## Ödev 8 — Adaptör Tasarım Kalıbı (LogFlow kodunda değişiklik yok)
+- `odev8-adaptor/` — bağımsız Java programı (paketler `adaptor`, `adaptor.legacy`), 18 JUnit testi, kendi `pom.xml`'i ve betikleri
+- `odev8-adaptor/Odev8_Adaptor_Kalibi_Sinif_Diyagrami.pdf` — sınıf diyagramı + açıklama; README'de "Adaptör Tasarım Kalıbı" bölümü
+- `.gitattributes` — `odev8-adaptor/adaptor` betiği LF satır sonuyla
+
 ## Dokümantasyon — Ödev 7: Tasarım Kalıpları (kod değişikliği yok)
 - `docs/tasarim-kaliplari/LogFlow_Odev7_Tasarim_Kaliplari.pdf` — v1–v5 kodunda kullanılan tasarım kalıpları; README'de özet tablo
 
