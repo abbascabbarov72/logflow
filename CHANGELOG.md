@@ -1,5 +1,8 @@
 # Değişiklik Günlüğü
 
+## Dokümantasyon — Ödev 7: Tasarım Kalıpları (kod değişikliği yok)
+- `docs/tasarim-kaliplari/LogFlow_Odev7_Tasarim_Kaliplari.pdf` — v1–v5 kodunda kullanılan tasarım kalıpları; README'de özet tablo
+
 ## Dokümantasyon — UML Sınıf Diyagramları (kod değişikliği yok)
 - `docs/uml/LogFlow_UML_Sinif_Diyagramlari.pdf` — kapak + Ödev 1–5 için 5 sınıf diyagramı (`v1`–`v5` etiketlerinden)
 - `docs/uml/diyagram-N-vN.png` — her diyagramın önizlemesi; README'de "UML Sınıf Diyagramları" bölümü

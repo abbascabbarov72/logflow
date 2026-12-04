@@ -230,5 +230,21 @@ Renkler: yeşil = o ödevde yeni, sarı = değişti, mavi-gri = önceki ödevden
 ![Diyagram 4](docs/uml/diyagram-4-v4.png)
 ![Diyagram 5](docs/uml/diyagram-5-v5.png)
 
+## Kullanılan Tasarım Kalıpları (Ödev 7)
+İlk 5 ödevdeki kodda kullanılan kalıpların nerede ve nasıl kullanıldığı, koddan alıntılarla:
+[`docs/tasarim-kaliplari/LogFlow_Odev7_Tasarim_Kaliplari.pdf`](docs/tasarim-kaliplari/LogFlow_Odev7_Tasarim_Kaliplari.pdf).
+
+| Kalıp | Nerede |
+|---|---|
+| Boru ve Filtre (Pipes and Filters) | `Source` → `Stage` → `Sink`, borular `Emitter`, zinciri `Pipeline` kurar |
+| Builder | `Pipeline.Builder` (v1), değişmez ve tip güvenli `PipelineBuilder` (v3+) |
+| Strategy | `PredicateFilterStage` + `Filters`/`FieldPredicates`, `ValidationStage.Rule`, `LogFields` |
+| Template Method (kanca biçimi) | `Pipeline.run` iskeleti; `Stage`/`Sink` `open`–`flush`–`close` kancaları |
+| Factory Method | `StageFactory`/`SourceFactory`/`SinkFactory` ve `plugins` paketi |
+| Registry + Eklenti (ServiceLoader) | `StageRegistry`, `META-INF/services` |
+| Facade | `PipelineLoader`, `LoadedPipeline` |
+| Decorator | `Pipeline.Run` içindeki sayan `Emitter` sarmalayıcıları (v5) |
+| Dead Letter Channel, Retry | `FailedRecord`, `ErrorPolicy` (v5) |
+
 ## Teslim
 Etiket: `v5` — değişiklikler: `CHANGELOG.md`; hata modeli, politika tablosu ve diyagram: `ARCHITECTURE.md`.
