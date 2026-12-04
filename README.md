@@ -211,5 +211,24 @@ mvn verify        # + JaCoCo kapsama raporu: target/site/jacoco/index.html
 | `logflow` (Main) | %0 — yalnızca kurulum/yazdırma kodu, elle denendi |
 | **Tüm proje (deney programı hariç)** | **%91** |
 
+## UML Sınıf Diyagramları
+Her ödevin (artımın) sınıf diyagramı, o ödevin git etiketindeki (`v1`–`v5`) gerçek kaynak koddan çıkarıldı.
+Tamamı tek dosyada (kapak + 5 diyagram): [`docs/uml/LogFlow_UML_Sinif_Diyagramlari.pdf`](docs/uml/LogFlow_UML_Sinif_Diyagramlari.pdf).
+Renkler: yeşil = o ödevde yeni, sarı = değişti, mavi-gri = önceki ödevden aynen.
+
+| Diyagram | Ödev | Odak |
+|---|---|---|
+| [1](docs/uml/diyagram-1-v1.png) | Ödev 1 — İskelet Pipeline (`v1`) | Source → Stage → Sink arayüzleri, Pipeline |
+| [2](docs/uml/diyagram-2-v2.png) | Ödev 2 — Tipli Kayıtlar (`v2`) | LogRecord, ParserStage |
+| [3](docs/uml/diyagram-3-v3.png) | Ödev 3 — Filtreleme, Projeksiyon, Builder (`v3`) | PipelineBuilder, filtre/projeksiyon aşamaları, FileSink, CLI |
+| [4](docs/uml/diyagram-4-v4.png) | Ödev 4 — Yapılandırma ve Aşama Kaydı (`v4`) | PipelineLoader, StageRegistry, fabrikalar |
+| [5](docs/uml/diyagram-5-v5.png) | Ödev 5 — Hata Yönetimi ve Dead-Letter (`v5`) | ErrorPolicy, FailedRecord, ValidationStage, RunSummary |
+
+![Diyagram 1](docs/uml/diyagram-1-v1.png)
+![Diyagram 2](docs/uml/diyagram-2-v2.png)
+![Diyagram 3](docs/uml/diyagram-3-v3.png)
+![Diyagram 4](docs/uml/diyagram-4-v4.png)
+![Diyagram 5](docs/uml/diyagram-5-v5.png)
+
 ## Teslim
 Etiket: `v5` — değişiklikler: `CHANGELOG.md`; hata modeli, politika tablosu ve diyagram: `ARCHITECTURE.md`.

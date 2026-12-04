@@ -5,3 +5,5 @@ logflow  text eol=lf
 # Hocanın verdiği kirli fixture: bayt bayt korunmalı (satır sonu dönüşümü YOK)
 data/access-dirty.log binary
 data/access-empty.log binary
+*.pdf binary
+*.png binary
